@@ -46,6 +46,18 @@ public sealed record InspectionRequest
 
     /// <summary>Custom text→value converters for controlled editing (FR-123/131).</summary>
     public IReadOnlyList<Editing.IEditValueConverter>? CustomEditConverters { get; init; }
+
+    /// <summary>
+    /// Optional host-supplied sensitive-data policy (PRD-SDK §5.2 / §6.6).
+    /// When null, <see cref="Members.DefaultSensitiveDataPolicy"/> is used.
+    /// </summary>
+    public Members.ISensitiveDataPolicy? SensitivePolicy { get; init; }
+
+    /// <summary>
+    /// Optional host-supplied member visibility / edit gate (PRD-SDK §5.2 / §6.6).
+    /// When null, <see cref="Members.DefaultMemberPolicy"/> is used with the session sensitive policy.
+    /// </summary>
+    public Members.IMemberPolicy? MemberPolicy { get; init; }
 }
 
 /// <summary>Offset-based paging cursor for indexable collections.</summary>

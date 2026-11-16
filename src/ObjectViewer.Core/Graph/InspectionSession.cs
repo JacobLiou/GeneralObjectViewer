@@ -26,7 +26,9 @@ public sealed class InspectionSession : IAsyncDisposable
         InspectionOptions options,
         IReadOnlyList<IObjectAdapter>? customAdapters = null,
         IReadOnlyList<IObjectValueFormatter>? customFormatters = null,
-        IReadOnlyList<Editing.IEditValueConverter>? customEditConverters = null)
+        IReadOnlyList<Editing.IEditValueConverter>? customEditConverters = null,
+        ISensitiveDataPolicy? sensitivePolicy = null,
+        IMemberPolicy? memberPolicy = null)
     {
         Options = options;
         IdentityMap = new ObjectIdentityMap(options.ReferenceMode);
@@ -39,8 +41,8 @@ public sealed class InspectionSession : IAsyncDisposable
             .OrderByDescending(c => c.Priority)
             .ThenBy(c => c.Name, StringComparer.Ordinal)
             .ToArray();
-        SensitivePolicy = new DefaultSensitiveDataPolicy();
-        MemberPolicy = new DefaultMemberPolicy(SensitivePolicy);
+        SensitivePolicy = sensitivePolicy ?? new DefaultSensitiveDataPolicy();
+        MemberPolicy = memberPolicy ?? new DefaultMemberPolicy(SensitivePolicy);
         Explorer = new ObjectGraphExplorer(this);
         Diagnostics.Record("SessionStarted");
     }
@@ -153,7 +155,12 @@ public static class InspectionSessionFactory
     {
         ArgumentNullException.ThrowIfNull(request);
         var session = new InspectionSession(
-            request.Options, request.CustomAdapters, request.CustomFormatters, request.CustomEditConverters);
+            request.Options,
+            request.CustomAdapters,
+            request.CustomFormatters,
+            request.CustomEditConverters,
+            request.SensitivePolicy,
+            request.MemberPolicy);
         _ = session.Explorer.CreateRoot(request);
         return session;
     }

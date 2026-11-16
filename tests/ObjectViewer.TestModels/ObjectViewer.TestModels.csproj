@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
     <Description>Shared test/demo object graphs for the Object Viewer (PRD §16).</Description>
   </PropertyGroup>
   <ItemGroup>

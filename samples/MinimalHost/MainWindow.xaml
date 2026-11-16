@@ -1,0 +1,20 @@
+<Window x:Class="ObjectViewer.MinimalHost.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ov="clr-namespace:ObjectViewer.Wpf.Controls;assembly=ObjectViewer.Wpf"
+        Title="ObjectViewer Minimal Host"
+        Width="960"
+        Height="640"
+        Loaded="OnLoaded">
+  <DockPanel>
+    <ToolBar DockPanel.Dock="Top">
+      <Button Content="Safe (read-only)" Click="OnSafeClick" Margin="0,0,8,0" />
+      <Button Content="PublicSetters" Click="OnEditableClick" />
+      <TextBlock x:Name="StatusText"
+                 VerticalAlignment="Center"
+                 Margin="16,0,0,0"
+                 Foreground="Gray" />
+    </ToolBar>
+    <ov:ObjectViewerControl x:Name="Viewer" />
+  </DockPanel>
+</Window>

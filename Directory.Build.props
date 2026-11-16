@@ -4,5 +4,20 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors Condition="'$(MSBuildProjectName)' != 'ObjectViewer.Core.Tests'">true</TreatWarningsAsErrors>
+
+    <!-- Shared package identity (SDK 1.0 / PRD-SDK §4, SDK-D07) -->
+    <Version>1.0.0</Version>
+    <Authors>ObjectViewer</Authors>
+    <Company>ObjectViewer</Company>
+    <Product>ObjectViewer SDK</Product>
+    <Copyright>Copyright (c) ObjectViewer contributors</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/objectviewer/objectviewer</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/objectviewer/objectviewer</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>objectviewer;diagnostics;wpf;reflection;inspector</PackageTags>
+    <GenerateDocumentationFile Condition="'$(IsPackable)' == 'true'">true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 </Project>

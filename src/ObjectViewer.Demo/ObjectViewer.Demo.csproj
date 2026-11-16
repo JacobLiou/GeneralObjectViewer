@@ -4,7 +4,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <Description>Demo host for the generic Object Viewer (PRD §19 DoD).</Description>
+    <IsPackable>false</IsPackable>
+    <Description>Demo / Studio host for ObjectViewer. Not an SDK deliverable (PRD-SDK §4.1).</Description>
   </PropertyGroup>
 
   <ItemGroup>

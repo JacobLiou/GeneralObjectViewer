@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ObjectViewer.MinimalHost</RootNamespace>
+    <Description>Clean WPF host that embeds ObjectViewer.Wpf only — proves PRD-SDK §6.1 minimal integration.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ObjectViewer.Wpf\ObjectViewer.Wpf.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -90,4 +90,72 @@ public sealed class MemberAndPolicyTests
         Assert.Contains("Hidden", names);        // present in metadata, filtered by policy
         Assert.Contains("StaticProp", names);
     }
+
+    [Fact]
+    public async Task CustomSensitivePolicy_CanForceMaskAndRelease()
+    {
+        await using var session = InspectionSessionFactory.Start(new InspectionRequest
+        {
+            RootName = "creds",
+            Value = SampleData.CreateCredentials(),
+            SensitivePolicy = new ForceNamesSensitivePolicy("UserName"),
+        });
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+
+        var userName = Viewer.Child(root, "UserName");
+        Assert.True(userName.IsSensitive);
+        Assert.True(userName.Display.IsMasked);
+        Assert.Equal(ValueDisplay.MaskedText, userName.Display.Text);
+
+        // Names not in the custom policy are left unmasked even if default would mask them.
+        var password = Viewer.Child(root, "Password");
+        Assert.False(password.IsSensitive);
+        Assert.False(password.Display.IsMasked);
+        Assert.NotEqual(ValueDisplay.MaskedText, password.Display.Text);
+        Assert.False(string.IsNullOrEmpty(password.Display.Text));
+    }
+
+    [Fact]
+    public async Task CustomMemberPolicy_CanHideMembersWhileEditGateStillApplies()
+    {
+        await using var session = InspectionSessionFactory.Start(new InspectionRequest
+        {
+            RootName = "dog",
+            Value = SampleData.CreateDog(),
+            Options = InspectionOptions.SafeDefault with { EditPolicy = EditPolicyMode.PublicSetters },
+            MemberPolicy = new HideNamesMemberPolicy("Age"),
+        });
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+
+        Assert.DoesNotContain(root.Children, c => c.Name == "Age");
+        Assert.Contains(root.Children, c => c.Name == "Name");
+
+        var name = Viewer.Child(root, "Name");
+        Assert.True(name.CanEdit); // PublicSetters still honored for visible members
+    }
+
+    private sealed class ForceNamesSensitivePolicy(params string[] names) : ISensitiveDataPolicy
+    {
+        private readonly HashSet<string> _names = new(names, StringComparer.Ordinal);
+
+        public bool IsSensitive(string memberName) => _names.Contains(memberName);
+
+        public bool IsSensitive(System.Reflection.MemberInfo? member)
+            => member is not null && _names.Contains(member.Name);
+    }
+
+    private sealed class HideNamesMemberPolicy(params string[] names) : IMemberPolicy
+    {
+        private readonly HashSet<string> _hidden = new(names, StringComparer.Ordinal);
+        private readonly DefaultMemberPolicy _inner = new(new DefaultSensitiveDataPolicy());
+
+        public MemberDecision Evaluate(MemberAccessor member, InspectionOptions options)
+        {
+            if (_hidden.Contains(member.Name))
+                return MemberDecision.Exclude("HiddenByHost");
+            return _inner.Evaluate(member, options);
+        }
+    }
 }

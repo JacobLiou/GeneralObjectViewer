@@ -3,12 +3,20 @@
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <Description>WPF control for the generic Object Viewer: flattened virtualized tree-grid presentation.</Description>
+    <IsPackable>true</IsPackable>
+    <PackageId>ObjectViewer.Wpf</PackageId>
+    <Title>ObjectViewer.Wpf</Title>
+    <Description>WPF control for the generic Object Viewer: flattened virtualized tree-grid presentation, search, refresh, snapshots, and controlled inline editing.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
     <ProjectReference Include="..\ObjectViewer.Core\ObjectViewer.Core.csproj" />
+    <None Include="..\..\readme.md" Pack="true" PackagePath="README.md" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
 
 </Project>
