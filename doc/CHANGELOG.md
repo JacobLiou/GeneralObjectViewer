@@ -1,8 +1,22 @@
 # Changelog
 
-## 1.2.0 — 实时诊断(进行中)
+## 2.0.0 — 平台化(进行中)
 
-应用版本 1.2,对应 `TODO.md` 第二阶段;逐批落地,已完成部分如下。
+应用版本 2.0,对应 `TODO.md` 第三阶段;逐批落地,已完成部分如下。
+
+### 插件发现与隔离
+
+- `Core.Plugins.IObjectViewerPlugin`:插件契约——程序集中导出公共非抽象实现类(无参构造),贡献 `CreateAdapters` / `CreateFormatters` / `CreateEditConverters`
+- `Core.Plugins.PluginCatalog`:`Discover(目录)` / `LoadFile(程序集)`;每个插件程序集加载进独立**可收集 `AssemblyLoadContext`**;宿主已加载的程序集(Core、模型等)自动共享以保住类型同一性,插件私有依赖从其所在目录经 `AssemblyDependencyResolver` 解析
+- 错误隔离:损坏程序集、缺依赖、构造/贡献工厂抛异常全部进 `Errors` 列表,不中断扫描;贡献在加载期**急切物化**,中途不会炸
+- `PluginExtensions.WithPlugins`:把已加载插件的贡献合并进 `InspectionRequest`(仍经默认注册表的确定性优先级排序)
+- `Dispose` 卸载可收集上下文(实际回收要等没有会话持有插件实例之后,GC 语义)
+- WPF:工具栏"🧩 加载插件"选择 .dll,重新加载对象后生效;状态栏报告已加载插件
+- 测试夹具 `tests/ObjectViewer.TestPlugin`:贡献 int/LinkedNode 格式化器,验证 ALC 共享宿主依赖
+
+## 1.2.0 — 实时诊断(已完成)
+
+应用版本 1.2,对应 `TODO.md` 第二阶段。
 
 ### Watch 自动刷新与历史 (FR-074)
 

@@ -32,3 +32,8 @@
 - 搜索语法: `SearchQueryParser.Parse` → `LoadedSearchFilter`(name:/value:/type:/path: 文本 AND;editable:/changed:/error:/sensitive: 状态);已加载搜索全支持,深度搜索不支持 editable/changed/error(未加载节点无此状态,VM 层明示)
 - 导出报告: `Core.Reporting.SnapshotReportBuilder` 只消费 `ObjectSnapshot`(Markdown 树报告 + Diff 表格,单元格转义 `|`)
 - 新增测试文件: `PathResolverTests` / `WatchServiceTests` / `ReportBuilderTests`
+
+## 2.0 平台化 — 关键链路(2026-12)
+
+- 插件: `Core.Plugins.IObjectViewerPlugin` 契约(贡献 adapters/formatters/editConverters);`PluginCatalog.Discover/LoadFile` 逐程序集进**可收集 AssemblyLoadContext**,宿主已加载程序集共享(类型同一性),插件私有依赖经 `AssemblyDependencyResolver` 从其目录解析;`request.WithPlugins(catalog.Plugins)` 合入 InspectionRequest;错误全收集到 `Errors` 不抛
+- 测试夹具: `tests/ObjectViewer.TestPlugin`(需加入 sln;Core.Tests 引用,插件 DLL 随构建复制到测试输出目录)

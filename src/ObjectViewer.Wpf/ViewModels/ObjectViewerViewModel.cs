@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using ObjectViewer.Core.Editing;
 using ObjectViewer.Core.Graph;
 using ObjectViewer.Core.Paths;
+using ObjectViewer.Core.Plugins;
 using ObjectViewer.Core.Reporting;
 using ObjectViewer.Core.Search;
 using ObjectViewer.Core.Snapshots;
@@ -234,6 +235,7 @@ public partial class ObjectViewerViewModel : ObservableObject
         [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)];
 
     private List<WatchTarget> _watchTargets = [];
+    private readonly PluginCatalog _pluginCatalog = new();
     private WatchService? _watchService;
     private readonly DispatcherTimer _watchTimer;
 
@@ -273,7 +275,7 @@ public partial class ObjectViewerViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(request);
 
         // Create the new session first, then cancel and release the old one (Proposal §25.2).
-        var newSession = InspectionSessionFactory.Start(request);
+        var newSession = InspectionSessionFactory.Start(request.WithPlugins(_pluginCatalog.Plugins));
         var oldSession = _session;
         _session = newSession;
 
@@ -1455,6 +1457,27 @@ public partial class ObjectViewerViewModel : ObservableObject
         var beforeName = SelectedSnapshot.DisplayName;
         var afterName = SelectedSnapshotB?.DisplayName ?? "当前实时树";
         WriteReport(() => SnapshotReportBuilder.BuildMarkdownDiff(beforeName, afterName, _lastDiff), "diff-report", "对比报告");
+    }
+
+    /// <summary>Picks a plugin assembly and loads it into an isolated catalog (TODO 2.0 §1).</summary>
+    [RelayCommand]
+    private void LoadPlugin()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "加载插件程序集",
+            Filter = "插件程序集 (*.dll)|*.dll",
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        _pluginCatalog.LoadFile(dialog.FileName);
+
+        var names = string.Join(", ", _pluginCatalog.Plugins.Select(p => $"{p.Name} {p.Version}"));
+        var failures = _pluginCatalog.Errors.Count;
+        StatusText = failures > 0
+            ? $"插件 {_pluginCatalog.Plugins.Count} 个({_pluginCatalog.Errors[^1].Error})"
+            : $"已加载插件: {names}(重新加载对象后生效)";
     }
 
     /// <summary>Session diagnostics report: stats top-N tables plus the loaded tree.</summary>

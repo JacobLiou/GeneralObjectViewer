@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ObjectViewer.Core\ObjectViewer.Core.csproj" />
+    <ProjectReference Include="..\ObjectViewer.TestModels\ObjectViewer.TestModels.csproj" />
+  </ItemGroup>
+
+</Project>

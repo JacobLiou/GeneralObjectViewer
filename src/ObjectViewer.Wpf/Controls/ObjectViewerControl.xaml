@@ -86,6 +86,8 @@
                         ToolTip="导出最近一次快照对比的 Markdown 报告"/>
                 <Button Style="{StaticResource ToolButton}" Content="📊 诊断报告" Command="{Binding ExportDiagnosticsReportCommand}"
                         ToolTip="导出当前会话诊断报告(耗时/变化/错误 Top 表 + 已加载树);敏感值已脱敏"/>
+                <Button Style="{StaticResource ToolButton}" Content="🧩 加载插件" Command="{Binding LoadPluginCommand}"
+                        ToolTip="选择插件程序集(.dll)载入隔离上下文;插件提供自定义适配器/格式化器/编辑转换器,重新加载对象后生效"/>
 
                 <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" Margin="14,0,0,0"
                            Foreground="#FF666666" TextTrimming="CharacterEllipsis"/>

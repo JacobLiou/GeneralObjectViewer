@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ObjectViewer.Core\ObjectViewer.Core.csproj" />
     <ProjectReference Include="..\ObjectViewer.TestModels\ObjectViewer.TestModels.csproj" />
+    <ProjectReference Include="..\ObjectViewer.TestPlugin\ObjectViewer.TestPlugin.csproj" />
   </ItemGroup>
 
 </Project>
