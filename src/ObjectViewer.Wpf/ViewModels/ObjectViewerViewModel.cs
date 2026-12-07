@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ObjectViewer.Core.Editing;
@@ -117,12 +118,38 @@ public partial class ObjectViewerViewModel : ObservableObject
 
     private const int WatchTabIndex = 2;
 
+    private static readonly TimeSpan[] WatchRefreshIntervals =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)];
+
     private List<WatchTarget> _watchTargets = [];
     private WatchService? _watchService;
+    private readonly DispatcherTimer _watchTimer;
+    private bool _watchRefreshInFlight;
+
+    /// <summary>Periodically re-evaluates watch targets while enabled.</summary>
+    [ObservableProperty]
+    private bool watchAutoRefresh;
+
+    /// <summary>0=1s, 1=2s (default), 2=5s.</summary>
+    [ObservableProperty]
+    private int watchRefreshIntervalIndex = 1;
+
+    /// <summary>Also refresh the loaded tree on each auto tick so changed rows highlight live.</summary>
+    [ObservableProperty]
+    private bool watchAutoRefreshTree;
+
+    [ObservableProperty]
+    private string? watchLastRefreshText;
 
     public ObservableCollection<WatchEntry> WatchItems { get; } = [];
 
     public InspectionSession? Session => _session;
+
+    public ObjectViewerViewModel()
+    {
+        _watchTimer = new DispatcherTimer { Interval = WatchRefreshIntervals[watchRefreshIntervalIndex] };
+        _watchTimer.Tick += OnWatchTimerTick;
+    }
 
     public async Task SetRootAsync(InspectionRequest request)
     {
@@ -671,6 +698,10 @@ public partial class ObjectViewerViewModel : ObservableObject
     /// <summary>Resolves every watch target against the live graph; getters run off the UI thread.</summary>
     [RelayCommand]
     public async Task RefreshWatchAsync()
+        => await RefreshWatchCoreAsync(revealTab: true);
+
+    /// <param name="revealTab">Manual refreshes reveal the Watch tab; timer ticks must not steal it.</param>
+    private async Task RefreshWatchCoreAsync(bool revealTab)
     {
         var session = _session;
         var service = _watchService;
@@ -704,9 +735,126 @@ public partial class ObjectViewerViewModel : ObservableObject
 
         var changed = entries.Count(e => e.Status == WatchStatus.Changed);
         var invalid = entries.Count(e => e.Status == WatchStatus.Invalid);
-        BottomTabIndex = WatchTabIndex;
+        if (revealTab)
+            BottomTabIndex = WatchTabIndex;
+        WatchLastRefreshText = $"上次刷新 {DateTime.Now:HH:mm:ss}";
         UpdateBottomState();
         StatusText = $"Watch: {entries.Count} 项,{changed} 个变化,{invalid} 个失效";
+    }
+
+    partial void OnWatchAutoRefreshChanged(bool value)
+    {
+        if (value)
+        {
+            _watchTimer.Interval = WatchRefreshIntervals[Math.Clamp(WatchRefreshIntervalIndex, 0, WatchRefreshIntervals.Length - 1)];
+            _watchTimer.Start();
+        }
+        else
+        {
+            _watchTimer.Stop();
+        }
+    }
+
+    partial void OnWatchRefreshIntervalIndexChanged(int value)
+    {
+        _watchTimer.Interval = WatchRefreshIntervals[Math.Clamp(value, 0, WatchRefreshIntervals.Length - 1)];
+    }
+
+    private async void OnWatchTimerTick(object? sender, EventArgs e)
+    {
+        if (_watchRefreshInFlight)
+            return;
+
+        _watchRefreshInFlight = true;
+        try
+        {
+            if (WatchAutoRefreshTree && _rootVm is not null && _session is { IsDisposed: false })
+                await RefreshCoreAsync(RefreshScope.LoadedTree);
+            await RefreshWatchCoreAsync(revealTab: false);
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Watch 自动刷新失败: {ex.Message}";
+        }
+        finally
+        {
+            _watchRefreshInFlight = false;
+        }
+    }
+
+    /// <summary>Persists the watch target list to an .ovwatch file (paths only, no values).</summary>
+    [RelayCommand]
+    private void SaveWatch()
+    {
+        if (_watchTargets.Count == 0)
+        {
+            StatusText = "Watch 列表为空,没有可保存的配置";
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "保存 Watch 配置",
+            Filter = $"Watch 配置 (*{WatchListJson.FileExtension})|*{WatchListJson.FileExtension}",
+            FileName = "watch" + WatchListJson.FileExtension,
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        try
+        {
+            File.WriteAllText(dialog.FileName, WatchListJson.Serialize(_watchTargets));
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"保存 Watch 配置失败: {ex.Message}";
+            return;
+        }
+
+        StatusText = $"Watch 配置已保存到 {dialog.FileName}(仅含路径)";
+    }
+
+    /// <summary>Loads watch targets from an .ovwatch file; duplicates are skipped.</summary>
+    [RelayCommand]
+    private async Task LoadWatchAsync()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "加载 Watch 配置",
+            Filter = $"Watch 配置 (*{WatchListJson.FileExtension})|*{WatchListJson.FileExtension}|JSON 文件 (*.json)|*.json",
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        IReadOnlyList<WatchTarget>? loaded;
+        try
+        {
+            loaded = WatchListJson.Deserialize(File.ReadAllText(dialog.FileName));
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"读取 Watch 配置失败: {ex.Message}";
+            return;
+        }
+
+        if (loaded is null)
+        {
+            StatusText = "文件不是有效的 Watch 配置";
+            return;
+        }
+
+        var added = 0;
+        foreach (var target in loaded)
+        {
+            if (!_watchTargets.Any(t => string.Equals(t.StablePath, target.StablePath, StringComparison.Ordinal)))
+            {
+                _watchTargets.Add(target);
+                added++;
+            }
+        }
+
+        await RefreshWatchAsync();
+        StatusText = $"已加载 {added} 个 Watch 目标(共 {_watchTargets.Count} 项)";
     }
 
     private static string DescribeEditFailure(NodeEditResult result)

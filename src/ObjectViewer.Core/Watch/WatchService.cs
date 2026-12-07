@@ -18,6 +18,9 @@ public enum WatchStatus
 /// <summary>A path the caller wants to observe; owned by the host, not the service.</summary>
 public sealed record WatchTarget(string StablePath, string DisplayPath, string Name);
 
+/// <summary>One timestamped observation; values are masked display text only.</summary>
+public sealed record WatchSample(DateTimeOffset TimestampUtc, string Value);
+
 /// <summary>
 /// One observed value after a refresh. Values are display text only — sensitive
 /// targets carry their mask, never the raw value (NFR-023).
@@ -30,7 +33,9 @@ public sealed record WatchEntry(
     string? Value,
     bool IsSensitive,
     WatchStatus Status,
-    string? InvalidReason);
+    string? InvalidReason,
+    int ChangeCount = 0,
+    DateTimeOffset? LastChangedUtc = null);
 
 /// <summary>
 /// Watch list evaluation for one session (PRD FR-074: stable paths survive refresh).
@@ -42,7 +47,13 @@ public sealed record WatchEntry(
 /// </summary>
 public sealed class WatchService(InspectionSession session)
 {
+    /// <summary>Max samples kept per target in <see cref="GetHistory"/>; oldest drop first.</summary>
+    public const int HistoryCapacity = 200;
+
     private readonly Dictionary<string, string> _lastValues = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _changeCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _lastChangedUtc = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<WatchSample>> _history = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Resolves every target and compares with the previous refresh. Never throws:
@@ -73,6 +84,14 @@ public sealed class WatchService(InspectionSession session)
                 && !string.Equals(last, value, StringComparison.Ordinal);
             _lastValues[target.StablePath] = value;
 
+            var now = DateTimeOffset.UtcNow;
+            if (changed)
+            {
+                _changeCounts[target.StablePath] = _changeCounts.TryGetValue(target.StablePath, out var count) ? count + 1 : 1;
+                _lastChangedUtc[target.StablePath] = now;
+            }
+            RecordSample(target.StablePath, new WatchSample(now, value));
+
             entries.Add(new WatchEntry(
                 target.StablePath,
                 target.DisplayPath,
@@ -81,10 +100,28 @@ public sealed class WatchService(InspectionSession session)
                 value,
                 resolution.IsSensitive,
                 changed ? WatchStatus.Changed : WatchStatus.Stable,
-                InvalidReason: null));
+                InvalidReason: null,
+                ChangeCount: _changeCounts.TryGetValue(target.StablePath, out var changes) ? changes : 0,
+                LastChangedUtc: _lastChangedUtc.TryGetValue(target.StablePath, out var at) ? at : null));
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// Timestamped samples recorded by this service for a target, oldest first
+    /// (max <see cref="HistoryCapacity"/>). Feeds trend views; masked text only.
+    /// </summary>
+    public IReadOnlyList<WatchSample> GetHistory(string stablePath)
+        => _history.TryGetValue(stablePath, out var samples) ? samples.ToArray() : [];
+
+    private void RecordSample(string stablePath, WatchSample sample)
+    {
+        if (!_history.TryGetValue(stablePath, out var samples))
+            _history[stablePath] = samples = [];
+        if (samples.Count >= HistoryCapacity)
+            samples.RemoveAt(0);
+        samples.Add(sample);
     }
 
     private static WatchEntry Invalid(WatchTarget target, string reason)

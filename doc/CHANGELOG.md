@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0 — 实时诊断(进行中)
+
+应用版本 1.2,对应 `TODO.md` 第二阶段;逐批落地,已完成部分如下。
+
+### Watch 自动刷新与历史 (FR-074)
+
+- Watch 面板新增"自动"开关 + 间隔选择(1s / 2s / 5s,默认 2s);`DispatcherTimer` 驱动,重入保护,定时刷新不抢占底部标签页焦点
+- 可选"含树"模式:每个 tick 同时刷新已加载节点树,配合"高亮变化"实现树内实时变化高亮
+- `WatchEntry` 新增 `ChangeCount` / `LastChangedUtc`;Changed 行浅绿底 + ×N 计数,Invalid 行浅红底
+- `WatchService.GetHistory(stablePath)`:每目标最近 200 个带时间戳样本(仅掩码文本),为 Dashboard 趋势图打底
+- Watch 配置持久化:`Core.Watch.WatchListJson`(.ovwatch,仅路径,天然脱敏),面板"保存配置 / 加载配置"
+
 ## 1.1.0 — 编辑体验完善与诊断基础 (2026-12-07)
 
 应用版本 1.1(与 `doc/PRD-SDK.md` 的 SDK 里程碑编号相互独立)。对应 `TODO.md` 第一阶段。

@@ -298,17 +298,44 @@
                     <DockPanel>
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="4,2">
                             <Button Content="刷新 Watch" Command="{Binding RefreshWatchCommand}" Padding="8,2"/>
-                            <TextBlock Text="观察任意稳定路径;值变化为绿色,路径失效为红色" FontSize="11"
-                                       Foreground="#FF999999" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            <CheckBox Content="自动" IsChecked="{Binding WatchAutoRefresh}" VerticalContentAlignment="Center"
+                                      Margin="8,0,0,0" ToolTip="按所选间隔自动刷新 Watch"/>
+                            <ComboBox SelectedIndex="{Binding WatchRefreshIntervalIndex}" MinWidth="52" Margin="4,0,0,0"
+                                      IsEnabled="{Binding WatchAutoRefresh}" ToolTip="自动刷新间隔">
+                                <ComboBoxItem Content="1s"/>
+                                <ComboBoxItem Content="2s"/>
+                                <ComboBoxItem Content="5s"/>
+                            </ComboBox>
+                            <CheckBox Content="含树" IsChecked="{Binding WatchAutoRefreshTree}" VerticalContentAlignment="Center"
+                                      Margin="8,0,0,0" ToolTip="自动刷新时同时刷新已加载节点,树内变化行将高亮(大树上慎用)"/>
+                            <Button Content="保存配置" Command="{Binding SaveWatchCommand}" Padding="8,2" Margin="8,0,0,0"
+                                    ToolTip="将 Watch 目标列表保存为 .ovwatch 文件(仅含路径)"/>
+                            <Button Content="加载配置" Command="{Binding LoadWatchCommand}" Padding="8,2"/>
+                            <TextBlock Text="{Binding WatchLastRefreshText}" FontSize="11" Foreground="#FF999999"
+                                       VerticalAlignment="Center" Margin="10,0,0,0"/>
                         </StackPanel>
                         <ListBox ItemsSource="{Binding WatchItems}">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="0,2"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Status}" Value="Changed">
+                                            <Setter Property="Background" Value="#FFE8F5E9"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Status}" Value="Invalid">
+                                            <Setter Property="Background" Value="#FFFDE7E7"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="230"/>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="70"/>
+                                            <ColumnDefinition Width="90"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="{Binding DisplayPath}" Foreground="#FF0066CC"
@@ -330,21 +357,42 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <TextBlock Grid.Column="2" Text="{Binding Status}" FontSize="11" VerticalAlignment="Center">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="#FF909090"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Status}" Value="Changed">
-                                                            <Setter Property="Foreground" Value="#FF107C10"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding Status}" Value="Invalid">
-                                                            <Setter Property="Foreground" Value="#FFC42B1C"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <StackPanel.ToolTip>
+                                                <MultiBinding StringFormat="累计变化 {0} 次 · 上次 {1:HH:mm:ss}">
+                                                    <Binding Path="ChangeCount"/>
+                                                    <Binding Path="LastChangedUtc"/>
+                                                </MultiBinding>
+                                            </StackPanel.ToolTip>
+                                            <TextBlock Text="{Binding Status}" FontSize="11">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#FF909090"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Status}" Value="Changed">
+                                                                <Setter Property="Foreground" Value="#FF107C10"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Status}" Value="Invalid">
+                                                                <Setter Property="Foreground" Value="#FFC42B1C"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding ChangeCount, StringFormat=×{0}}" FontSize="11"
+                                                       Foreground="#FF107C10" Margin="4,0,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Status}" Value="Changed">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
                                         <Button Grid.Column="3" Content="✕" FontSize="10" Padding="4,1" Margin="6,0,0,0"
                                                 Command="{Binding DataContext.RemoveFromWatchCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
                                                 CommandParameter="{Binding}"

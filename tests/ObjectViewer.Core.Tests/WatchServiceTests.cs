@@ -103,4 +103,120 @@ public sealed class WatchServiceTests
         Assert.Equal(WatchStatus.Invalid, entries[0].Status);
         Assert.NotNull(entries[0].InvalidReason);
     }
+
+    [Fact]
+    public async Task Refresh_ChangeCountAndLastChanged_TrackTransitions()
+    {
+        var order = NewOrder();
+        await using var session = Viewer.Start(order);
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var customer = Viewer.Child(root, "Customer");
+        await Viewer.Expand(session, customer);
+        var name = Viewer.Child(customer, "Name");
+
+        var targets = new[] { TargetOf(name) };
+        var service = new WatchService(session);
+
+        var first = service.Refresh(targets)[0];
+        Assert.Equal(0, first.ChangeCount);
+        Assert.Null(first.LastChangedUtc);
+
+        order.Customer!.Name = "NEWCO";
+        var changed = service.Refresh(targets)[0];
+        Assert.Equal(1, changed.ChangeCount);
+        Assert.NotNull(changed.LastChangedUtc);
+
+        var stable = service.Refresh(targets)[0]; // same value: count holds
+        Assert.Equal(WatchStatus.Stable, stable.Status);
+        Assert.Equal(1, stable.ChangeCount);
+        Assert.Equal(changed.LastChangedUtc, stable.LastChangedUtc);
+
+        order.Customer!.Name = "THIRD";
+        var again = service.Refresh(targets)[0];
+        Assert.Equal(2, again.ChangeCount);
+    }
+
+    [Fact]
+    public async Task GetHistory_RecordsMaskedSamples_RespectsCapacity()
+    {
+        var order = NewOrder();
+        await using var session = Viewer.Start(order);
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var customer = Viewer.Child(root, "Customer");
+        await Viewer.Expand(session, customer);
+        var name = Viewer.Child(customer, "Name");
+
+        var targets = new[] { TargetOf(name) };
+        var service = new WatchService(session);
+
+        Assert.Empty(service.GetHistory(targets[0].StablePath)); // nothing before first refresh
+
+        order.Customer!.Name = "V0";
+        service.Refresh(targets);
+        order.Customer!.Name = "V1";
+        service.Refresh(targets);
+        order.Customer!.Name = "V2";
+        service.Refresh(targets);
+
+        var history = service.GetHistory(targets[0].StablePath);
+        Assert.Equal(3, history.Count);
+        Assert.True(history[0].TimestampUtc <= history[2].TimestampUtc);
+        Assert.Contains("V0", history[0].Value);
+        Assert.Contains("V2", history[2].Value);
+
+        for (var i = 0; i < WatchService.HistoryCapacity + 5; i++)
+            service.Refresh(targets);
+        Assert.Equal(WatchService.HistoryCapacity, service.GetHistory(targets[0].StablePath).Count);
+
+        // Invalid paths add no samples but keep prior history for trend display.
+        order.Customer = null;
+        service.Refresh(targets);
+        Assert.Equal(WatchService.HistoryCapacity, service.GetHistory(targets[0].StablePath).Count);
+    }
+
+    [Fact]
+    public async Task GetHistory_SensitiveTarget_StoresMaskNeverRawValue()
+    {
+        await using var session = Viewer.Start(new Credentials());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var password = Viewer.Child(root, "Password");
+
+        var target = TargetOf(password);
+        var service = new WatchService(session);
+        service.Refresh([target]);
+        service.Refresh([target]);
+
+        var history = service.GetHistory(target.StablePath);
+        Assert.Equal(2, history.Count);
+        Assert.All(history, s => Assert.Equal(ValueDisplay.MaskedText, s.Value));
+    }
+
+    [Fact]
+    public void WatchListJson_RoundTrip_SkipsBadEntries()
+    {
+        var targets = new[]
+        {
+            new WatchTarget("$.Customer.Name", "Customer.Name", "Name"),
+            new WatchTarget("$.Items[0].Quantity", "Items[0].Quantity", "Quantity"),
+        };
+
+        var json = WatchListJson.Serialize(targets);
+        var restored = WatchListJson.Deserialize(json);
+
+        Assert.NotNull(restored);
+        Assert.Equal(2, restored.Count);
+        Assert.Equal("$.Items[0].Quantity", restored[1].StablePath);
+        Assert.Equal("Quantity", restored[1].Name);
+    }
+
+    [Fact]
+    public void WatchListJson_InvalidPayload_ReturnsNull()
+    {
+        Assert.Null(WatchListJson.Deserialize("not json"));
+        Assert.Null(WatchListJson.Deserialize("   "));
+        Assert.Empty(WatchListJson.Deserialize("[{\"StablePath\":\"\"}]")!);
+    }
 }
