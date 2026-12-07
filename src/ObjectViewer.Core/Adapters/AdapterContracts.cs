@@ -22,7 +22,8 @@ public sealed record ObjectNodeDescriptor(
 /// failure (PRD FR-030/033); IsSensitive marks values that must be masked before
 /// display (NFR-023). PresetDisplay lets adapters pre-format synthetic items.
 /// CanEdit is the policy-effective editability (FR-121); the explorer re-checks
-/// it before creating the node and again before every write.
+/// it before creating the node and again before every write. EditBlockedReason
+/// carries the policy's explanation for CanEdit=false (display-only).
 /// </summary>
 public sealed record ObjectMemberDescriptor(
     string Name,
@@ -35,7 +36,8 @@ public sealed record ObjectMemberDescriptor(
     Exception? ReadError = null,
     bool IsSensitive = false,
     ValueDisplay? PresetDisplay = null,
-    bool CanEdit = false);
+    bool CanEdit = false,
+    string? EditBlockedReason = null);
 
 /// <summary>
 /// One page of children. NextCursor non-null means a LoadMore node must be appended;

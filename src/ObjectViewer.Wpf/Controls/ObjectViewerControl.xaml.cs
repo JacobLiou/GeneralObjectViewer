@@ -66,6 +66,18 @@ public partial class ObjectViewerControl : UserControl
             Clipboard.SetText(string.IsNullOrEmpty(row.Node.ValueText) ? string.Empty : row.Node.ValueText);
             e.Handled = true;
         }
+        else if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (ViewModel.UndoCommand.CanExecute(null))
+                _ = ViewModel.UndoCommand.ExecuteAsync(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Y && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (ViewModel.RedoCommand.CanExecute(null))
+                _ = ViewModel.RedoCommand.ExecuteAsync(null);
+            e.Handled = true;
+        }
     }
 
     private void OnGridMouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -91,7 +103,7 @@ public partial class ObjectViewerControl : UserControl
 
     private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (ViewModel.IsEditing)
+        if (ViewModel.IsEditing && !EditPopup.IsMouseOver)
             ViewModel.CancelEditCommand.Execute(null);
     }
 
@@ -145,6 +157,20 @@ public partial class ObjectViewerControl : UserControl
     {
         if (!EditPopup.IsOpen)
             return;
+
+        // Dropdown editor (enum/bool): focus the combo and select its editable text box.
+        // Compare the Visibility *property* (binding-driven), not IsVisible (layout-driven):
+        // right after the popup opens, layout has not run yet and IsVisible is still false,
+        // which would wrongly fall back to the collapsed free-text box and drop focus.
+        if (ViewModel.HasEditChoices && EditCombo.Visibility == Visibility.Visible)
+        {
+            EditCombo.Focus();
+            // Template may not be applied yet during the first dispatcher pass.
+            if (EditCombo.Template?.FindName("PART_EditableTextBox", EditCombo) is TextBox comboText)
+                comboText.SelectAll();
+            return;
+        }
+
         EditTextBox.Focus();
         EditTextBox.SelectAll();
     }

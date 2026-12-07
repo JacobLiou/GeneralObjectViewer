@@ -112,4 +112,109 @@ public sealed class SearchTests
         Assert.NotEmpty(result.Matches);
         Assert.True(result.NodesVisited < 20); // dog <-> owner cycle terminates quickly
     }
+
+    // ---------- Filter syntax (name:/value:/type:/path:/editable:/changed:/error:/sensitive:) ----------
+
+    [Fact]
+    public void Parser_KeyAndStateTokens()
+    {
+        var filter = SearchQueryParser.Parse("name:Temp type:DateTime editable:true");
+        Assert.Equal("Temp", filter.Name);
+        Assert.Equal("DateTime", filter.Type);
+        Assert.True(filter.Editable);
+        Assert.True(filter.HasStateFilter);
+        Assert.True(filter.HasKeyFilter);
+        Assert.Equal(string.Empty, filter.FreeText);
+    }
+
+    [Fact]
+    public void Parser_FreeTextStaysCompatibleWithPlainQueries()
+    {
+        var plain = SearchQueryParser.Parse("hello world");
+        Assert.Equal(new LoadedSearchFilter(FreeText: "hello world"), plain);
+
+        var empty = SearchQueryParser.Parse("");
+        Assert.True(empty.IsEmpty);
+
+        var mixed = SearchQueryParser.Parse("loose name:Temp");
+        Assert.Equal("Temp", mixed.Name);
+        Assert.Equal("loose", mixed.FreeText);
+    }
+
+    [Fact]
+    public void Parser_UnknownAndMalformedTokensFallBackToText()
+    {
+        var filter = SearchQueryParser.Parse("editable:maybe nonsense:1 name:ok");
+        Assert.Null(filter.Editable);            // malformed boolean → not a filter
+        Assert.Equal("ok", filter.Name);
+        Assert.Equal("editable:maybe nonsense:1", filter.FreeText);
+    }
+
+    [Fact]
+    public void Parser_BooleanAliases()
+    {
+        Assert.True(SearchQueryParser.Parse("changed:yes").Changed);
+        Assert.False(SearchQueryParser.Parse("error:no").Error);
+        Assert.True(SearchQueryParser.Parse("sensitive:TRUE").Sensitive); // case-insensitive
+    }
+
+    [Fact]
+    public async Task LoadedSearch_StateFilters()
+    {
+        var machine = new EditableMachine();
+        var options = Viewer.Invariant(o => o with { EditPolicy = EditPolicyMode.PublicSetters });
+        await using var session = Viewer.Start(machine, options: options);
+        var root = await Viewer.Expand(session, session.Root!);
+        await session.Explorer.WriteAsync(Viewer.Child(root, "Speed"), "2400", CancellationToken.None);
+
+        var editable = NodeSearch.SearchLoaded(root, SearchQueryParser.Parse("editable:true"));
+        Assert.Contains(editable, r => r.Node.Name == "Speed");
+        Assert.DoesNotContain(editable, r => r.Node.Name == "ReadOnlyLabel");
+
+        var notEditable = NodeSearch.SearchLoaded(root, SearchQueryParser.Parse("editable:false"));
+        Assert.Contains(notEditable, r => r.Node.Name == "ReadOnlyLabel");
+
+        var changed = NodeSearch.SearchLoaded(root, SearchQueryParser.Parse("changed:true"));
+        Assert.Contains(changed, r => r.Node.Name == "Speed");
+
+        var sensitive = NodeSearch.SearchLoaded(root, SearchQueryParser.Parse("sensitive:true"));
+        Assert.Contains(sensitive, r => r.Node.Name == "ApiKey");
+        Assert.DoesNotContain(sensitive, r => r.Node.Name == "Speed");
+    }
+
+    [Fact]
+    public async Task LoadedSearch_KeyFiltersCombineWithAnd()
+    {
+        await using var session = Viewer.Start(SampleData.CreateOrder(itemCount: 2));
+        var root = await Viewer.Expand(session, session.Root!);
+
+        var both = NodeSearch.SearchLoaded(root, SearchQueryParser.Parse("name:Items type:List"));
+        Assert.Single(both);
+        Assert.Equal("Items", both[0].Node.Name);
+
+        // Name matches but the type text does not contain "Dictionary" → no results.
+        var none = NodeSearch.SearchLoaded(root, SearchQueryParser.Parse("name:Items type:Dictionary"));
+        Assert.Empty(none);
+    }
+
+    [Fact]
+    public async Task DeepSearch_SupportsKeyAndSensitiveFilters()
+    {
+        await using var session = Viewer.Start(new Credentials());
+        var service = new DeepSearchService(session);
+
+        var byType = await service.SearchAsync(
+            SearchQueryParser.Parse("type:String"), DeepSearchOptions.Default, CancellationToken.None);
+        Assert.NotEmpty(byType.Matches);
+
+        var sensitiveOnly = await service.SearchAsync(
+            SearchQueryParser.Parse("sensitive:true"), DeepSearchOptions.Default, CancellationToken.None);
+        Assert.NotEmpty(sensitiveOnly.Matches);
+        Assert.All(sensitiveOnly.Matches, m => Assert.Equal("••••••", m.ValueText)); // masked, never raw
+
+        var nonSensitive = await service.SearchAsync(
+            SearchQueryParser.Parse("sensitive:false name:UserName"), DeepSearchOptions.Default, CancellationToken.None);
+        Assert.Single(nonSensitive.Matches);
+        Assert.Equal("UserName", nonSensitive.Matches[0].Name);
+    }
 }

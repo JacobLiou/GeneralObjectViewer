@@ -53,6 +53,13 @@ public sealed class ObjectNode
     /// </summary>
     public bool CanEdit { get; internal set; }
 
+    /// <summary>
+    /// User-presentable reason why this member node is not editable (null when editable,
+    /// or for structural nodes like collection items). Computed at creation alongside
+    /// <see cref="CanEdit"/>; the write path re-validates, so a stale reason is advisory only.
+    /// </summary>
+    public string? EditBlockedReason { get; internal set; }
+
     /// <summary>Bumped on every refresh; stale async results must be discarded (Proposal §12.2).</summary>
     public int Version { get; internal set; }
 

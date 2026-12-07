@@ -24,9 +24,12 @@
         <!-- Toolbar (PRD §8.2 subset for V0.2) -->
         <Border DockPanel.Dock="Top" Background="#F3F3F3" Padding="6,4">
             <StackPanel Orientation="Horizontal">
-                <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                         Width="170" VerticalContentAlignment="Center"
-                         KeyDown="OnSearchBoxKeyDown" AutomationProperties.Name="Search Text"/>
+                <ComboBox IsEditable="True"
+                          Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                          ItemsSource="{Binding RecentSearches}"
+                          Width="190" VerticalContentAlignment="Center"
+                          KeyDown="OnSearchBoxKeyDown" AutomationProperties.Name="Search Text"
+                          ToolTip="支持过滤语法: name:x value:x type:x path:x editable:true changed:true error:true sensitive:true"/>
                 <ComboBox SelectedIndex="{Binding SearchScopeIndex}" Margin="4,0,0,0" MinWidth="70"
                           AutomationProperties.Name="Search Scope">
                     <ComboBoxItem Content="已加载"/>
@@ -37,14 +40,35 @@
                 <Button Style="{StaticResource ToolButton}" Content="刷新节点" Command="{Binding RefreshSelectedCommand}"/>
                 <Button Style="{StaticResource ToolButton}" Content="刷新子树" Command="{Binding RefreshSubtreeCommand}"/>
                 <Button Style="{StaticResource ToolButton}" Content="全部刷新" Command="{Binding RefreshAllCommand}"/>
+                <Button Style="{StaticResource ToolButton}" Content="撤销" Command="{Binding UndoCommand}" ToolTip="撤销最近一次编辑 (Ctrl+Z)"/>
+                <Button Style="{StaticResource ToolButton}" Content="重做" Command="{Binding RedoCommand}" ToolTip="重做最近一次撤销 (Ctrl+Y)"/>
                 <CheckBox Content="高亮变化" IsChecked="{Binding HighlightChanges}" VerticalContentAlignment="Center" Margin="6,0,10,0"/>
 
                 <Button Style="{StaticResource ToolButton}" Content="📸 快照" Command="{Binding CaptureSnapshotCommand}"/>
                 <ComboBox ItemsSource="{Binding Snapshots}"
                           DisplayMemberPath="DisplayName"
                           SelectedItem="{Binding SelectedSnapshot}"
-                          MinWidth="130" Margin="4,0"/>
+                          MinWidth="120" Margin="4,0" ToolTip="基准快照 (A)"/>
+                <TextBlock Text="vs" VerticalAlignment="Center" Foreground="#FF888888"/>
+                <ComboBox ItemsSource="{Binding Snapshots}"
+                          DisplayMemberPath="DisplayName"
+                          SelectedItem="{Binding SelectedSnapshotB}"
+                          MinWidth="120" Margin="4,0"
+                          ToolTip="目标快照 (B);不选择 = 当前实时树"/>
                 <Button Style="{StaticResource ToolButton}" Content="对比" Command="{Binding CompareSnapshotsCommand}"/>
+                <Button Style="{StaticResource ToolButton}" Content="保存快照" Command="{Binding SaveSnapshotCommand}"
+                        CommandParameter="{Binding SelectedSnapshot}" ToolTip="将基准快照持久化到文件"/>
+                <Button Style="{StaticResource ToolButton}" Content="打开快照" Command="{Binding LoadSnapshotsCommand}"
+                        ToolTip="从文件加载快照进行对比"/>
+                <Button Style="{StaticResource ToolButton}" Content="重命名" Command="{Binding RenameSnapshotCommand}"
+                        CommandParameter="{Binding SelectedSnapshot}"/>
+                <Button Style="{StaticResource ToolButton}" Content="删除" Command="{Binding DeleteSnapshotCommand}"
+                        CommandParameter="{Binding SelectedSnapshot}"/>
+                <Button Style="{StaticResource ToolButton}" Content="📄 导出报告" Command="{Binding ExportSnapshotReportCommand}"
+                        CommandParameter="{Binding SelectedSnapshot}"
+                        ToolTip="导出选中快照(未选中则导出当前树)的 Markdown 诊断报告;敏感值已脱敏"/>
+                <Button Style="{StaticResource ToolButton}" Content="📄 Diff 报告" Command="{Binding ExportDiffReportCommand}"
+                        ToolTip="导出最近一次快照对比的 Markdown 报告"/>
 
                 <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" Margin="14,0,0,0"
                            Foreground="#FF666666" TextTrimming="CharacterEllipsis"/>
@@ -125,8 +149,7 @@
                     <DataGridTemplateColumn Header="Value" Width="3*">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type local:VisibleObjectNode}">
-                                <StackPanel Orientation="Horizontal"
-                                            ContextMenuService.IsEnabled="{Binding Node.CanEdit}">
+                                <StackPanel Orientation="Horizontal">
                                     <StackPanel.Tag>
                                         <Binding Path="DataContext"
                                                  RelativeSource="{RelativeSource AncestorType=DataGrid}"/>
@@ -137,6 +160,9 @@
                                                       Command="{Binding PlacementTarget.Tag.BeginEditCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                       CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                       IsEnabled="{Binding PlacementTarget.DataContext.Node.CanEdit, RelativeSource={RelativeSource AncestorType=ContextMenu}, FallbackValue=False, TargetNullValue=False}"/>
+                                            <MenuItem Header="Add to Watch"
+                                                      Command="{Binding PlacementTarget.Tag.AddToWatchCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                                             <Separator/>
                                             <MenuItem Header="Copy Value"
                                                       Command="{Binding PlacementTarget.Tag.CopyValueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -170,6 +196,10 @@
                                     <TextBlock Text="✎" FontSize="10" Foreground="#FF0066CC" Margin="5,0,0,0"
                                                VerticalAlignment="Center" ToolTip="可编辑 (F2 / 双击)"
                                                Visibility="{Binding Node.CanEdit, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                    <!-- Read-only members show why they cannot be edited (FR-121) -->
+                                    <TextBlock Text="⊘" FontSize="10" Foreground="#FF909090" Margin="5,0,0,0"
+                                               VerticalAlignment="Center" ToolTip="{Binding Node.EditBlockedReason}"
+                                               Visibility="{Binding Node.ShowEditBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 </StackPanel>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -213,37 +243,117 @@
                     </ListBox>
                 </TabItem>
                 <TabItem Header="快照对比">
-                    <ListBox ItemsSource="{Binding DiffResults}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding State}" Width="90" FontWeight="Bold">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="#FF444444"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding State}" Value="Added">
-                                                        <Setter Property="Foreground" Value="#FF107C10"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding State}" Value="Removed">
-                                                        <Setter Property="Foreground" Value="#FFC42B1C"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding State}" Value="Changed">
-                                                        <Setter Property="Foreground" Value="#FFB06000"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding State}" Value="TypeChanged">
-                                                        <Setter Property="Foreground" Value="#FF886CE4"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                    <TextBlock Text="{Binding DisplayPath}" Foreground="#FF0066CC" Margin="0,0,8,0"/>
-                                    <TextBlock Text="{Binding Detail}" Foreground="#FF444444" TextTrimming="CharacterEllipsis"/>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                    <DockPanel>
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="4,2">
+                            <TextBlock Text="过滤:" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#FF666666"/>
+                            <ComboBox SelectedIndex="{Binding DiffFilterIndex}" MinWidth="100" AutomationProperties.Name="Diff Filter">
+                                <ComboBoxItem Content="全部"/>
+                                <ComboBoxItem Content="Changed"/>
+                                <ComboBoxItem Content="Added"/>
+                                <ComboBoxItem Content="Removed"/>
+                                <ComboBoxItem Content="TypeChanged"/>
+                            </ComboBox>
+                            <TextBlock Text="点击差异项定位到对象树" FontSize="11" Foreground="#FF999999"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <ListBox ItemsSource="{Binding DiffResults}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Command="{Binding DataContext.NavigateToDiffCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
+                                            CommandParameter="{Binding}"
+                                            Background="Transparent" BorderThickness="0" HorizontalAlignment="Left"
+                                            Cursor="Hand" ToolTip="{Binding StablePath}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding State}" Width="90" FontWeight="Bold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#FF444444"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding State}" Value="Added">
+                                                                <Setter Property="Foreground" Value="#FF107C10"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding State}" Value="Removed">
+                                                                <Setter Property="Foreground" Value="#FFC42B1C"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding State}" Value="Changed">
+                                                                <Setter Property="Foreground" Value="#FFB06000"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding State}" Value="TypeChanged">
+                                                                <Setter Property="Foreground" Value="#FF886CE4"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding DisplayPath}" Foreground="#FF0066CC" Margin="0,0,8,0"/>
+                                            <TextBlock Text="{Binding Detail}" Foreground="#FF444444" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Watch">
+                    <DockPanel>
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="4,2">
+                            <Button Content="刷新 Watch" Command="{Binding RefreshWatchCommand}" Padding="8,2"/>
+                            <TextBlock Text="观察任意稳定路径;值变化为绿色,路径失效为红色" FontSize="11"
+                                       Foreground="#FF999999" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <ListBox ItemsSource="{Binding WatchItems}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="230"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="70"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding DisplayPath}" Foreground="#FF0066CC"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding StablePath}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Value}" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding InvalidReason}" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="#FF444444"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSensitive}" Value="True">
+                                                            <Setter Property="FontStyle" Value="Italic"/>
+                                                            <Setter Property="Foreground" Value="#FF888888"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Status}" Value="Invalid">
+                                                            <Setter Property="Foreground" Value="#FFC42B1C"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="2" Text="{Binding Status}" FontSize="11" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="#FF909090"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Status}" Value="Changed">
+                                                            <Setter Property="Foreground" Value="#FF107C10"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Status}" Value="Invalid">
+                                                            <Setter Property="Foreground" Value="#FFC42B1C"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Button Grid.Column="3" Content="✕" FontSize="10" Padding="4,1" Margin="6,0,0,0"
+                                                Command="{Binding DataContext.RemoveFromWatchCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="从 Watch 中移除"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
                 </TabItem>
             </TabControl>
 
@@ -264,10 +374,30 @@
                     <StackPanel>
                         <TextBlock Text="{Binding EditTitle}" FontWeight="Bold" Margin="0,0,0,2"/>
                         <TextBlock Text="{Binding EditTypeHint}" FontSize="11" Foreground="#FF707070"
-                                   Margin="0,0,0,8" TextWrapping="Wrap"/>
+                                   Margin="0,0,0,4" TextWrapping="Wrap"/>
+                        <!-- Before/after comparison: the pre-edit value stays visible while editing (FR-122). -->
+                        <TextBlock FontSize="11" Foreground="#FF888888" Margin="0,0,0,6" TextTrimming="CharacterEllipsis"
+                                   Text="{Binding EditOriginalValue, StringFormat=原值: {0}}"/>
+                        <!-- Dropdown editor for enum/bool targets; everything else stays free text. -->
+                        <ComboBox x:Name="EditCombo"
+                                  ItemsSource="{Binding EditChoices}"
+                                  Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}"
+                                  IsEditable="True" Padding="4,3"
+                                  AutomationProperties.Name="Edit Value"
+                                  Visibility="{Binding HasEditChoices, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                         <TextBox x:Name="EditTextBox"
                                  Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}"
-                                 Padding="4,3" AutomationProperties.Name="Edit Value"/>
+                                 Padding="4,3" AutomationProperties.Name="Edit Value">
+                            <TextBox.Style>
+                                <Style TargetType="TextBox">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasEditChoices}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBox.Style>
+                        </TextBox>
                         <TextBlock Text="{Binding EditError}" FontSize="11" TextWrapping="Wrap"
                                    Foreground="#FFC42B1C" Margin="0,5,0,0"
                                    Visibility="{Binding HasEditError, Converter={StaticResource BooleanToVisibilityConverter}}"/>

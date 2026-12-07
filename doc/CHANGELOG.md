@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.1.0 — 编辑体验完善与诊断基础 (2026-12-07)
+
+应用版本 1.1(与 `doc/PRD-SDK.md` 的 SDK 里程碑编号相互独立)。对应 `TODO.md` 第一阶段。
+
+### 编辑体验 (FR-120~126)
+
+- 下拉编辑器:枚举/布尔(含 `Nullable<>`)在编辑弹窗中提供可编辑 ComboBox,超大枚举(>64 项)自动退回文本输入
+- 不可编辑原因:只读成员在值单元格显示 ⊘ 标记,悬停展示被拒原因(敏感/无 setter/编辑策略/读取失败),链路 `DefaultMemberPolicy` → `ObjectMemberDescriptor.EditBlockedReason` → `ObjectNode.EditBlockedReason`
+- 编辑前后值对比:弹窗内常驻"原值"行
+- 撤销/重做:`Core.Editing.EditJournal`(指针模型,容量 100,新编辑截断 redo 分支),回放统一走 `WriteAsync` 管线(重新校验 + 会话文化转换);WPF 快捷键 Ctrl+Z / Ctrl+Y + 工具栏按钮
+- 批量编辑移出 1.1(成本高收益低,见 TODO.md)
+
+### Watch 观察列表 (FR-074)
+
+- `Core.Paths.ObjectPathResolver`:稳定路径反解析 + 按路径解析活对象图(成员/索引/字典键,敏感目标仅返回掩码);失效原因分类(成员不存在/索引越界/键被移除/Getter 异常/中间 null)
+- `Core.Watch.WatchService`:逐条解析并对比上次值,状态 Stable / Changed / Invalid(附原因)
+- WPF:右键"Add to Watch" + 底部 Watch 标签页(手动刷新、变化高亮、失效原因提示、移除);Watch 目标跨根切换保留,失效后自然标记
+
+### 快照时间线 (FR-110~115)
+
+- 快照持久化:`Core.Snapshots.SnapshotJson`(.ovsnap / JSON,往返保真,掩码保持掩码)
+- 任意两个快照对比(A vs B,B 缺省 = 当前实时树)
+- Diff 结果过滤(全部/Changed/Added/Removed/TypeChanged)
+- 点击 Diff 项定位到对象树(复用稳定路径解析与逐级展开导航)
+- 快照重命名 / 删除 / 从文件加载
+
+### 搜索过滤语法 (FR-090~095)
+
+- `name: value: type: path:` 文本条件(AND 组合)+ `editable: changed: error: sensitive:` 状态过滤;无前缀文本行为与旧查询完全兼容
+- 已加载搜索支持全部状态过滤;深度搜索支持文本与 sensitive(不支持的过滤项在状态栏明示并忽略)
+- 搜索框改为可编辑 ComboBox,保留最近 5 条查询
+
+### 导出与报告 (FR-115)
+
+- `Core.Reporting.SnapshotReportBuilder`:Markdown 快照报告(元数据/错误与脱敏计数/缩进树)与 Markdown Diff 报告(汇总 + 表格,单元格转义)
+- 只消费 `ObjectSnapshot`,结构上无法绕过脱敏管线 (NFR-023)
+- 工具栏"导出报告 / Diff 报告"按钮
+
+### 测试
+
+- 新增 `PathResolverTests`、`WatchServiceTests`、`ReportBuilderTests`;`EditTests` / `SnapshotTests` / `SearchTests` 扩展不可编辑原因、下拉选项、撤销重做、JSON 往返与过滤语法用例
+
 ## 1.0.0 — SDK internal landing (2026-11-16)
 
 First internal SDK deliverable aligned with [`PRD-SDK.md`](PRD-SDK.md).

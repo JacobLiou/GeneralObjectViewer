@@ -127,6 +127,39 @@ public sealed class SnapshotTests
         Assert.Empty(diff.Differences);
     }
 
+    // ---------- Persistence (FR-115) ----------
+
+    [Fact]
+    public async Task SnapshotJson_RoundTripPreservesContentAndMasks()
+    {
+        await using var session = Viewer.Start(SampleData.CreateCredentials(), rootName: "credentials");
+        var root = await Viewer.Expand(session, session.Root!);
+        var snapshot = SnapshotBuilder.Capture("roundtrip", root, session.Options);
+
+        var json = SnapshotJson.Serialize(snapshot);
+
+        Assert.DoesNotContain("P@ssw0rd", json); // NFR-023: the persisted form carries masks only
+        Assert.DoesNotContain("eyJhbGci", json);
+
+        var restored = SnapshotJson.Deserialize(json);
+        Assert.NotNull(restored);
+        Assert.Equal(snapshot.Name, restored.Name);
+        Assert.Equal(snapshot.Options, restored.Options);
+        Assert.Equal(
+            snapshot.Root.Children.Select(c => c.Name).ToArray(),
+            restored.Root.Children.Select(c => c.Name).ToArray());
+        Assert.Equal(snapshot.Root.Children[1].IsMasked, restored.Root.Children[1].IsMasked); // Password stays masked
+        Assert.Contains(ValueDisplay.MaskedText, restored.Root.Children[1].FormattedValue ?? "");
+    }
+
+    [Fact]
+    public void SnapshotJson_InvalidPayloadReturnsNull()
+    {
+        Assert.Null(SnapshotJson.Deserialize("not json"));
+        Assert.Null(SnapshotJson.Deserialize(""));
+        Assert.Null(SnapshotJson.Deserialize("{\"Name\": 42}")); // wrong shape, not a crash
+    }
+
     private static async Task<ObjectNode> ResetAndReload(InspectionSession session, ObjectNode root)
     {
         await session.Explorer.RefreshAsync(root, RefreshScope.Node, CancellationToken.None);

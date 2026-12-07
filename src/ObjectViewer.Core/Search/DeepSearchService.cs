@@ -37,13 +37,18 @@ public sealed record DeepSearchResult(
 /// Bounded graph traversal for deep search (PRD FR-092~095): reuses the session's
 /// adapter pipeline so member policies, sensitive masking and paging rules apply to
 /// imported formats exactly as to CLR objects. The live tree is never modified.
+/// State filters that only exist on loaded nodes (editable/changed/error) are not
+/// supported here by design; the caller decides how to surface that limitation.
 /// </summary>
 public sealed class DeepSearchService(InspectionSession session)
 {
-    public async Task<DeepSearchResult> SearchAsync(SearchQuery query, DeepSearchOptions options, CancellationToken cancellationToken)
+    public Task<DeepSearchResult> SearchAsync(SearchQuery query, DeepSearchOptions options, CancellationToken cancellationToken)
+        => SearchAsync(ToFilter(query), options, cancellationToken);
+
+    public async Task<DeepSearchResult> SearchAsync(LoadedSearchFilter filter, DeepSearchOptions options, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(query);
-        if (string.IsNullOrEmpty(query.Text) || session.Root?.RawValue is null)
+        ArgumentNullException.ThrowIfNull(filter);
+        if (filter.IsEmpty || session.Root?.RawValue is null)
             return DeepSearchResult.Empty;
 
         var matches = new List<DeepSearchMatch>();
@@ -74,7 +79,7 @@ public sealed class DeepSearchService(InspectionSession session)
             if (ObjectIdentityMap.IsTrackable(value) && !visited.Add(value))
                 continue; // cycle or already-visited shared object
 
-            TryMatch(node, query, matches, ref truncated, options);
+            TryMatch(node, filter, matches, ref truncated, options);
 
             if (node.Depth >= options.MaximumDepth)
                 continue;
@@ -107,7 +112,7 @@ public sealed class DeepSearchService(InspectionSession session)
                     IsSensitive = descriptor.IsSensitive,
                 };
 
-                TryMatch(child, query, matches, ref truncated, options);
+                TryMatch(child, filter, matches, ref truncated, options);
 
                 if (IsExpandable(child, descriptor))
                     queue.Enqueue(child);
@@ -117,6 +122,16 @@ public sealed class DeepSearchService(InspectionSession session)
         return new DeepSearchResult(matches, truncated, nodesVisited);
     }
 
+    private static LoadedSearchFilter ToFilter(SearchQuery query)
+        => query.Fields switch
+        {
+            SearchField.Name => new LoadedSearchFilter(Name: query.Text),
+            SearchField.Value => new LoadedSearchFilter(Value: query.Text),
+            SearchField.Type => new LoadedSearchFilter(Type: query.Text),
+            SearchField.Path => new LoadedSearchFilter(Path: query.Text),
+            _ => new LoadedSearchFilter(FreeText: query.Text ?? string.Empty),
+        };
+
     private static bool IsExpandable(ObjectNode child, ObjectMemberDescriptor descriptor)
         => descriptor.ReadError is null
             && child.RawValue is not null
@@ -124,20 +139,31 @@ public sealed class DeepSearchService(InspectionSession session)
             && child.RawValue is not string
             && !child.RawValue.GetType().IsValueType;
 
-    private void TryMatch(ObjectNode node, SearchQuery query, List<DeepSearchMatch> matches, ref bool truncated, DeepSearchOptions options)
+    private void TryMatch(ObjectNode node, LoadedSearchFilter filter, List<DeepSearchMatch> matches, ref bool truncated, DeepSearchOptions options)
     {
         var typeText = SafeTypeText(node);
-        var matched =
-            (query.Fields.HasFlag(SearchField.Name) && node.Name.Contains(query.Text, query.Comparison))
-            || (query.Fields.HasFlag(SearchField.Type) && typeText.Contains(query.Text, query.Comparison))
-            || (query.Fields.HasFlag(SearchField.Path) && node.Path.ToDisplayPath().Contains(query.Text, query.Comparison));
-
         var valueText = node.IsSensitive ? Formatting.ValueDisplay.MaskedText : DescribeValueText(node);
-        if (!matched && query.Fields.HasFlag(SearchField.Value) && valueText.Contains(query.Text, query.Comparison))
-            matched = true;
+        var displayPath = node.Path.ToDisplayPath();
+        var comparison = StringComparison.OrdinalIgnoreCase;
 
-        if (!matched)
+        if (filter.Sensitive is not null && node.IsSensitive != filter.Sensitive)
             return;
+        if (filter.Name is not null && !node.Name.Contains(filter.Name, comparison))
+            return;
+        if (filter.Value is not null && !valueText.Contains(filter.Value, comparison))
+            return;
+        if (filter.Type is not null && !typeText.Contains(filter.Type, comparison))
+            return;
+        if (filter.Path is not null && !displayPath.Contains(filter.Path, comparison))
+            return;
+        if (filter.FreeText.Length > 0
+            && !node.Name.Contains(filter.FreeText, comparison)
+            && !valueText.Contains(filter.FreeText, comparison)
+            && !typeText.Contains(filter.FreeText, comparison)
+            && !displayPath.Contains(filter.FreeText, comparison))
+        {
+            return;
+        }
 
         if (matches.Count >= options.MaximumMatches)
         {

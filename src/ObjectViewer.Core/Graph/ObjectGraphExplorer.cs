@@ -277,7 +277,46 @@ public sealed class ObjectGraphExplorer
     /// so the next expansion reloads the replaced value's members. Diagnostics
     /// record member names, never raw values (FR-126).
     /// </summary>
-    public async Task<NodeEditResult> WriteAsync(ObjectNode node, string? text, CancellationToken cancellationToken)
+    public Task<NodeEditResult> WriteAsync(ObjectNode node, string? text, CancellationToken cancellationToken)
+        => WriteCoreAsync(node, text, cancellationToken, recordInJournal: true);
+
+    /// <summary>
+    /// Undoes the most recent journaled edit by replaying its pre-edit text through the
+    /// normal write pipeline (re-validated, re-converted with the session culture), so an
+    /// undo is never a blind assignment. Replays are not journaled again; the cursor moves.
+    /// </summary>
+    public async Task<NodeEditResult> UndoAsync(CancellationToken cancellationToken)
+    {
+        var entry = _session.EditJournal.PeekUndo();
+        if (entry is null)
+            return NodeEditResult.NotEditable("没有可撤销的编辑。");
+
+        var result = await WriteCoreAsync(entry.Node, entry.OldText, cancellationToken, recordInJournal: false);
+        if (result.Success)
+        {
+            _session.EditJournal.CommitUndo();
+            _session.Diagnostics.Record("EditUndone", entry.NodeName, entry.Node.NodeId);
+        }
+        return result;
+    }
+
+    /// <summary>Re-applies the most recently undone edit through the normal write pipeline.</summary>
+    public async Task<NodeEditResult> RedoAsync(CancellationToken cancellationToken)
+    {
+        var entry = _session.EditJournal.PeekRedo();
+        if (entry is null)
+            return NodeEditResult.NotEditable("没有可重做的编辑。");
+
+        var result = await WriteCoreAsync(entry.Node, entry.NewText, cancellationToken, recordInJournal: false);
+        if (result.Success)
+        {
+            _session.EditJournal.CommitRedo();
+            _session.Diagnostics.Record("EditRedone", entry.NodeName, entry.Node.NodeId);
+        }
+        return result;
+    }
+
+    private async Task<NodeEditResult> WriteCoreAsync(ObjectNode node, string? text, CancellationToken cancellationToken, bool recordInJournal)
     {
         ArgumentNullException.ThrowIfNull(node);
         if (_session.IsDisposed)
@@ -300,6 +339,8 @@ public sealed class ObjectGraphExplorer
             _session.Diagnostics.Record("EditRejected", $"{node.Name}: conversion failed", node.NodeId);
             return NodeEditResult.ConversionFailed(conversionError ?? "Invalid value.");
         }
+
+        var oldText = Editing.EditValueParser.ToEditString(node.RawValue, _session.Options.Culture);
 
         try
         {
@@ -327,6 +368,9 @@ public sealed class ObjectGraphExplorer
         // invalidates them so the next expansion reloads (mirrors refresh).
         if (node.Children.Count > 0)
             InvalidateChildren(node);
+
+        if (recordInJournal)
+            _session.EditJournal.Record(node, oldText, text ?? string.Empty);
 
         return NodeEditResult.Applied();
     }
@@ -536,6 +580,8 @@ public sealed class ObjectGraphExplorer
             && descriptor.Owner is not null
             && !descriptor.IsSensitive
             && descriptor.ReadError is null;
+        if (!child.CanEdit && descriptor.Kind is ObjectNodeKind.Property or ObjectNodeKind.Field)
+            child.EditBlockedReason = DescribeEditBlocked(descriptor);
 
         ApplyValueSemantics(child, parent.Ancestors, descriptor.IsSensitive, descriptor.ReadError, isRoot: false);
 
@@ -548,6 +594,18 @@ public sealed class ObjectGraphExplorer
 
         return child;
     }
+
+    /// <summary>
+    /// Explains a non-editable member node, checked in the same order the defense-in-depth
+    /// CanEdit gates are evaluated, so the reason matches the gate that actually rejected it.
+    /// </summary>
+    private static string? DescribeEditBlocked(ObjectMemberDescriptor descriptor)
+        => descriptor.IsSensitive ? "敏感成员在任何编辑策略下都不可编辑"
+        : descriptor.ReadError is not null ? "读取失败的成员不可编辑"
+        : !descriptor.CanEdit ? descriptor.EditBlockedReason ?? "编辑策略不允许编辑该成员"
+        : descriptor.Accessor is not { CanWrite: true } ? "成员没有 setter"
+        : descriptor.Owner is null ? "缺少所有者对象,无法写入"
+        : null;
 
     /// <summary>
     /// Single place where a node's observable semantics are decided: read error,

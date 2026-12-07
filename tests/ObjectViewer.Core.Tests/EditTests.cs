@@ -325,6 +325,175 @@ public sealed class EditTests
         Assert.False(string.IsNullOrEmpty(error));
     }
 
+    // ---------- Edit-blocked reasons (FR-121, display-only) ----------
+
+    [Fact]
+    public async Task EditBlockedReason_ReadOnlyPolicy_ExplainsPolicy()
+    {
+        await using var session = Viewer.Start(new EditableMachine());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+
+        Assert.Equal("编辑策略为 ReadOnly(当前会话只读)", Viewer.Child(root, "Speed").EditBlockedReason);
+    }
+
+    [Fact]
+    public async Task EditBlockedReason_PublicSetters_NoSetterVsPrivateSetterVsSensitive()
+    {
+        await using var session = Viewer.Start(new EditableMachine(), options: Editable());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+
+        Assert.Null(Viewer.Child(root, "Speed").EditBlockedReason);                    // editable → no reason
+        Assert.Equal("成员没有 setter", Viewer.Child(root, "ReadOnlyLabel").EditBlockedReason);
+        Assert.Equal("编辑策略 PublicSetters 要求公共 setter", Viewer.Child(root, "ArchiveTag").EditBlockedReason);
+        Assert.Equal("敏感成员在任何编辑策略下都不可编辑", Viewer.Child(root, "ApiKey").EditBlockedReason);
+    }
+
+    [Fact]
+    public async Task EditBlockedReason_ExplicitAllow_ExplainsWhitelist()
+    {
+        await using var session = Viewer.Start(
+            new EditableMachine(), options: Editable(EditPolicyMode.ExplicitlyAllowedMembers));
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+
+        Assert.Null(Viewer.Child(root, "Whitelisted").EditBlockedReason);
+        Assert.Equal("编辑策略要求 [ObjectViewerEditable] 标记", Viewer.Child(root, "Speed").EditBlockedReason);
+    }
+
+    [Fact]
+    public async Task EditBlockedReason_ReadError_ExplainsIsolation()
+    {
+        await using var session = Viewer.Start(new ThrowingGetter(), options: Editable());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+
+        Assert.Equal("读取失败的成员不可编辑", Viewer.Child(root, "Broken").EditBlockedReason);
+    }
+
+    [Fact]
+    public async Task EditBlockedReason_StructuralNodes_CarryNoReason()
+    {
+        var order = new Order { Items = [new OrderItem { ItemId = 1 }] };
+        await using var session = Viewer.Start(order, options: Editable());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var items = Viewer.Child(root, "Items");
+        await Viewer.Expand(session, items);
+
+        Assert.Null(items.EditBlockedReason);                 // editable member node → no reason
+        Assert.Null(Viewer.Item(items, 0).EditBlockedReason);  // structural collection item → never carries a reason
+    }
+
+    // ---------- Dropdown choices (enum/bool editors) ----------
+
+    [Fact]
+    public void GetEditChoices_EnumBoolAndNullable()
+    {
+        Assert.Equal(new[] { "true", "false" }, EditValueParser.GetEditChoices(typeof(bool)));
+        Assert.Equal(new[] { "null", "true", "false" }, EditValueParser.GetEditChoices(typeof(bool?)));
+        Assert.Equal(new[] { "Silent", "Quiet", "Loud", "VeryLoud" }, EditValueParser.GetEditChoices(typeof(BarkVolume)));
+        Assert.Equal(
+            new[] { "null", "Silent", "Quiet", "Loud", "VeryLoud" },
+            EditValueParser.GetEditChoices(typeof(BarkVolume?)));
+    }
+
+    [Fact]
+    public void GetEditChoices_OtherTypesAndHugeEnumsFallBackToText()
+    {
+        Assert.Null(EditValueParser.GetEditChoices(typeof(int)));
+        Assert.Null(EditValueParser.GetEditChoices(typeof(string)));
+        Assert.Null(EditValueParser.GetEditChoices(typeof(DateTime)));
+        Assert.Null(EditValueParser.GetEditChoices(typeof(BigEnum))); // >64 names → free text
+        Assert.Null(EditValueParser.GetEditChoices(null));
+    }
+
+    // ---------- Undo / Redo (Ctrl+Z/Ctrl+Y; replays go through the write pipeline) ----------
+
+    [Fact]
+    public async Task UndoRedo_RoundTripRestoresValues()
+    {
+        var machine = new EditableMachine();
+        await using var session = Viewer.Start(machine, options: Editable());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var speed = Viewer.Child(root, "Speed");
+
+        Assert.True((await session.Explorer.WriteAsync(speed, "2400", CancellationToken.None)).Success);
+        Assert.True((await session.Explorer.WriteAsync(speed, "3600", CancellationToken.None)).Success);
+        Assert.Equal(3600, machine.Speed);
+
+        Assert.True((await session.Explorer.UndoAsync(CancellationToken.None)).Success);
+        Assert.Equal(2400, machine.Speed);
+
+        Assert.True((await session.Explorer.UndoAsync(CancellationToken.None)).Success);
+        Assert.Equal(1200, machine.Speed); // the original value
+
+        // Nothing left to undo, but both edits are redoable.
+        Assert.False(session.EditJournal.CanUndo);
+        Assert.True(session.EditJournal.CanRedo);
+        Assert.True((await session.Explorer.RedoAsync(CancellationToken.None)).Success);
+        Assert.Equal(2400, machine.Speed);
+    }
+
+    [Fact]
+    public async Task Undo_LifoAcrossDifferentMembers()
+    {
+        var machine = new EditableMachine();
+        await using var session = Viewer.Start(machine, options: Editable());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+
+        await session.Explorer.WriteAsync(Viewer.Child(root, "Speed"), "2400", CancellationToken.None);
+        await session.Explorer.WriteAsync(Viewer.Child(root, "Label"), "x1", CancellationToken.None);
+
+        Assert.True((await session.Explorer.UndoAsync(CancellationToken.None)).Success);
+        Assert.Equal("machine-01", machine.Label); // last edit reverted first
+        Assert.Equal(2400, machine.Speed);
+
+        Assert.True((await session.Explorer.UndoAsync(CancellationToken.None)).Success);
+        Assert.Equal(1200, machine.Speed);
+    }
+
+    [Fact]
+    public async Task Undo_NewEditTruncatesRedoTail()
+    {
+        var machine = new EditableMachine();
+        await using var session = Viewer.Start(machine, options: Editable());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var speed = Viewer.Child(root, "Speed");
+
+        await session.Explorer.WriteAsync(speed, "2400", CancellationToken.None);
+        await session.Explorer.WriteAsync(speed, "3600", CancellationToken.None);
+        await session.Explorer.UndoAsync(CancellationToken.None); // back to 2400
+
+        // A new edit after an undo discards the abandoned redo branch.
+        await session.Explorer.WriteAsync(speed, "800", CancellationToken.None);
+        Assert.False(session.EditJournal.CanRedo);
+        Assert.Equal(800, machine.Speed);
+
+        await session.Explorer.UndoAsync(CancellationToken.None);
+        Assert.Equal(2400, machine.Speed);
+    }
+
+    [Fact]
+    public async Task Journal_FailedWritesAreNotRecorded()
+    {
+        var machine = new EditableMachine();
+        await using var session = Viewer.Start(machine, options: Editable());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+
+        await session.Explorer.WriteAsync(Viewer.Child(root, "Speed"), "abc", CancellationToken.None);            // conversion failed
+        await session.Explorer.WriteAsync(Viewer.Child(root, "ThrowingSetter"), "x", CancellationToken.None);     // setter failed
+
+        Assert.Equal(0, session.EditJournal.Count);
+        Assert.False(session.EditJournal.CanUndo);
+        Assert.False(session.EditJournal.CanRedo);
+    }
+
     /// <summary>Custom converter that upper-cases every string member value (FR-123/131).</summary>
     private sealed class UpperCaseLabelConverter : IEditValueConverter
     {
@@ -344,5 +513,24 @@ public sealed class EditTests
             error = null;
             return true;
         }
+    }
+
+    /// <summary>A member whose getter always throws: isolated read error must explain non-editability.</summary>
+    private sealed class ThrowingGetter
+    {
+        public string Broken
+        {
+            get => throw new InvalidOperationException("unreadable");
+            set { }
+        }
+    }
+
+    private enum BigEnum
+    {
+        E00, E01, E02, E03, E04, E05, E06, E07, E08, E09, E10, E11, E12, E13, E14, E15,
+        E16, E17, E18, E19, E20, E21, E22, E23, E24, E25, E26, E27, E28, E29, E30, E31,
+        E32, E33, E34, E35, E36, E37, E38, E39, E40, E41, E42, E43, E44, E45, E46, E47,
+        E48, E49, E50, E51, E52, E53, E54, E55, E56, E57, E58, E59, E60, E61, E62, E63,
+        E64,
     }
 }

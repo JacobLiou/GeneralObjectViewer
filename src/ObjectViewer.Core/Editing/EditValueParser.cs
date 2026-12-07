@@ -104,6 +104,34 @@ public static class EditValueParser
         }
     }
 
+    /// <summary>
+    /// Choice list for dropdown editors: enums and booleans (also inside Nullable<>).
+    /// Nullable targets prepend the null keyword; enums with more than 64 names fall
+    /// back to free-text input (huge enums render poorly as a list); other types return null.
+    /// </summary>
+    public static IReadOnlyList<string>? GetEditChoices(Type? targetType)
+    {
+        if (targetType is null)
+            return null;
+
+        var underlying = Nullable.GetUnderlyingType(targetType);
+        var effective = underlying ?? targetType;
+        var isNullable = underlying is not null;
+        if (!effective.IsEnum && effective != typeof(bool))
+            return null;
+
+        if (effective.IsEnum && Enum.GetNames(effective).Length > MaximumDropdownChoices)
+            return null;
+
+        if (effective == typeof(bool))
+            return isNullable ? [NullKeyword, "true", "false"] : ["true", "false"];
+
+        var names = Enum.GetNames(effective);
+        return isNullable ? [NullKeyword, .. names] : names;
+    }
+
+    private const int MaximumDropdownChoices = 64;
+
     private static bool TryParseWellKnown(Type type, string text, CultureInfo culture, out object? value)
     {
         value = null;

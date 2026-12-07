@@ -21,3 +21,14 @@
 - 写入: 校验 → 转换 → Setter(异常只落在该节点, FR-124)→ 重读 + `ApplyDescription` → 有子节点则失效待重载;审计事件不记录原值(FR-126)
 - UI: 双击/F2/右键 → Popup 内联编辑(`ObjectViewerControl`);可编辑值带 ✎ 标记;Enter 确认、Esc 取消、失败红字保持弹层
   - 双击路径必须在 `DispatcherPriority.Background` 延迟打开: `MouseDoubleClick` 在第二次 MouseDown 时触发,若立即打开 `StaysOpen=False` 弹层,尾随的 MouseUp 会被判为外部点击导致弹层闪关(FR-122)
+
+## 1.1 诊断能力 — 关键链路(2026-12)
+
+- 路径解析: `Core.Paths.ObjectPathResolver` — `Resolve(session, path)` 沿成员/索引/字典键解析活对象(字典复用 `DictionaryAdapter.MaterializeEntries` 的同一套 key 编码);`TryParseStablePath` 反解析 `ovp1:/root/...`;结果只含格式化文本+掩码,绝不暴露 RawValue(NFR-023)
+- Watch: 目标列表(`WatchTarget`)由宿主持有、跨会话保留;`WatchService(session)` 持有上次值基线,刷新输出 Stable/Changed/Invalid(附失效原因)
+- 撤销/重做: `Core.Editing.EditJournal`(指针模型,容量 100)挂在 session 上;`WriteAsync` 成功才记录;undo/redo 经 `WriteCoreAsync(recordInJournal:false)` 重放,不走捷径
+- 不可编辑原因: `DefaultMemberPolicy` → `ObjectMemberDescriptor.EditBlockedReason` → `ObjectNode.EditBlockedReason`(仅 Property/Field 节点;UI 为 ⊘ 标记 + tooltip)
+- 快照持久化: `Core.Snapshots.SnapshotJson`(.ovsnap);快照本就只含掩码显示文本,序列化天然安全
+- 搜索语法: `SearchQueryParser.Parse` → `LoadedSearchFilter`(name:/value:/type:/path: 文本 AND;editable:/changed:/error:/sensitive: 状态);已加载搜索全支持,深度搜索不支持 editable/changed/error(未加载节点无此状态,VM 层明示)
+- 导出报告: `Core.Reporting.SnapshotReportBuilder` 只消费 `ObjectSnapshot`(Markdown 树报告 + Diff 表格,单元格转义 `|`)
+- 新增测试文件: `PathResolverTests` / `WatchServiceTests` / `ReportBuilderTests`

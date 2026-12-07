@@ -91,7 +91,9 @@ public sealed class DictionaryAdapter : IObjectAdapter
         return (accessors.Key(entry), accessors.Value(entry));
     }
 
-    private static DictionaryEnumerationState MaterializeEntries(object dictionary, int maximumItems)
+    // Internal so ObjectPathResolver reuses the exact same entry encoding when
+    // matching stable paths (single implementation, consistent semantics).
+    internal static DictionaryEnumerationState MaterializeEntries(object dictionary, int maximumItems)
     {
         var state = new DictionaryEnumerationState();
         if (dictionary is IDictionary nonGeneric)

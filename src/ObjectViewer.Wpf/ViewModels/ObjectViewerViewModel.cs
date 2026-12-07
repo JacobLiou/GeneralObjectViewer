@@ -1,13 +1,16 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ObjectViewer.Core.Editing;
 using ObjectViewer.Core.Graph;
 using ObjectViewer.Core.Paths;
+using ObjectViewer.Core.Reporting;
 using ObjectViewer.Core.Search;
 using ObjectViewer.Core.Snapshots;
+using ObjectViewer.Core.Watch;
 using ObjectViewer.Wpf.Collections;
 
 namespace ObjectViewer.Wpf.ViewModels;
@@ -16,7 +19,7 @@ public sealed record SnapshotRecord(string DisplayName, DateTimeOffset CreatedAt
 
 public sealed record SearchResultItem(string DisplayPath, string Name, string TypeText, string ValueText, ObjectPath Path);
 
-public sealed record DiffResultItem(string State, string DisplayPath, string Detail);
+public sealed record DiffResultItem(string State, string DisplayPath, string Detail, string StablePath);
 
 /// <summary>
 /// Viewer-level view model: owns the current inspection session, the flattened
@@ -55,6 +58,16 @@ public partial class ObjectViewerViewModel : ObservableObject
     [ObservableProperty]
     private SnapshotRecord? selectedSnapshot;
 
+    /// <summary>Second snapshot for a two-snapshot diff; null compares against the live tree.</summary>
+    [ObservableProperty]
+    private SnapshotRecord? selectedSnapshotB;
+
+    /// <summary>0=all, 1=Changed, 2=Added, 3=Removed, 4=TypeChanged.</summary>
+    [ObservableProperty]
+    private int diffFilterIndex;
+
+    private SnapshotDiffResult? _lastDiff;
+
     // ---------- Edit (PRD FR-120~126, controlled editing) ----------
 
     private ObjectNodeViewModel? _editingNodeVm;
@@ -70,6 +83,19 @@ public partial class ObjectViewerViewModel : ObservableObject
 
     [ObservableProperty]
     private string editText = string.Empty;
+
+    /// <summary>Pre-edit value in editable text form, shown as a before/after reference (FR-122).</summary>
+    [ObservableProperty]
+    private string editOriginalValue = string.Empty;
+
+    /// <summary>Dropdown choices for enum/bool targets; null keeps the free-text editor.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<string>? editChoices;
+
+    public bool HasEditChoices => EditChoices is { Count: > 0 };
+
+    partial void OnEditChoicesChanged(IReadOnlyList<string>? value)
+        => OnPropertyChanged(nameof(HasEditChoices));
 
     [ObservableProperty]
     private string? editError;
@@ -87,6 +113,15 @@ public partial class ObjectViewerViewModel : ObservableObject
 
     public ObservableCollection<DiffResultItem> DiffResults { get; } = [];
 
+    // ---------- Watch (PRD FR-074: stable paths survive refresh and root switches) ----------
+
+    private const int WatchTabIndex = 2;
+
+    private List<WatchTarget> _watchTargets = [];
+    private WatchService? _watchService;
+
+    public ObservableCollection<WatchEntry> WatchItems { get; } = [];
+
     public InspectionSession? Session => _session;
 
     public async Task SetRootAsync(InspectionRequest request)
@@ -101,11 +136,18 @@ public partial class ObjectViewerViewModel : ObservableObject
         _searchCancellation?.Cancel();
         SearchResults.Clear();
         DiffResults.Clear();
+        _lastDiff = null;
         Snapshots.Clear();
         SelectedSnapshot = null;
+        SelectedSnapshotB = null;
         _editingNodeVm = null;
         EditError = null;
+        EditChoices = null;
         IsEditing = false;
+        WatchItems.Clear();
+        // Targets persist across roots by design: entries resolve as Invalid
+        // against the new session until their paths match again (FR-074).
+        _watchService = new WatchService(newSession);
         UpdateBottomState();
         VisibleNodes.Clear();
         if (oldSession is not null)
@@ -113,6 +155,9 @@ public partial class ObjectViewerViewModel : ObservableObject
 
         _rootVm = new ObjectNodeViewModel(newSession.Root!, parent: null, owner: this);
         VisibleNodes.Reset(_rootVm);
+        NotifyUndoRedoStateChanged();
+        if (_watchTargets.Count > 0)
+            await RefreshWatchAsync();
 
         // Like VS Locals, auto-expand the root for immediate feedback.
         await ToggleAsync(_rootVm);
@@ -194,7 +239,9 @@ public partial class ObjectViewerViewModel : ObservableObject
         }
     }
 
-    // ---------- Search (PRD FR-090~095) ----------
+    // ---------- Search (PRD FR-090~095; filter syntax: name:/value:/type:/path:/editable:/changed:/error:/sensitive:) ----------
+
+    public ObservableCollection<string> RecentSearches { get; } = [];
 
     [RelayCommand]
     private async Task SearchAsync()
@@ -202,6 +249,10 @@ public partial class ObjectViewerViewModel : ObservableObject
         var session = _session;
         var text = SearchText?.Trim();
         if (session is null || string.IsNullOrEmpty(text))
+            return;
+
+        var filter = SearchQueryParser.Parse(text);
+        if (filter.IsEmpty)
             return;
 
         _searchCancellation?.Cancel();
@@ -215,7 +266,7 @@ public partial class ObjectViewerViewModel : ObservableObject
         {
             if (SearchScopeIndex == 0)
             {
-                var results = await Task.Run(() => NodeSearch.SearchLoaded(session.Root!, new SearchQuery(text)), token);
+                var results = await Task.Run(() => NodeSearch.SearchLoaded(session.Root!, filter), token);
                 foreach (var result in results)
                     SearchResults.Add(new SearchResultItem(
                         result.Node.Path.ToDisplayPath(),
@@ -223,18 +274,26 @@ public partial class ObjectViewerViewModel : ObservableObject
                         result.Node.Display.TypeText,
                         result.Node.Display.Text,
                         result.Node.Path));
-                StatusText = $"已加载搜索 \"{text}\": {results.Count} 个结果(未触发任何 Getter)";
+                RememberSearch(text);
+                StatusText = $"已加载搜索 \"{text}\": {results.Count} 个结果(未触发任何 Getter)"
+                    + (filter.HasStateFilter ? ";状态过滤生效" : string.Empty);
             }
             else
             {
+                // Loaded-only states cannot be evaluated during a graph walk; surface that.
+                var unsupported = filter.Editable is not null || filter.Changed is not null || filter.Error is not null;
+                var deepFilter = unsupported ? filter with { Editable = null, Changed = null, Error = null } : filter;
+
                 var result = await Task.Run(
-                    () => new DeepSearchService(session).SearchAsync(new SearchQuery(text), DeepSearchOptions.Default, token),
+                    () => new DeepSearchService(session).SearchAsync(deepFilter, DeepSearchOptions.Default, token),
                     token);
                 foreach (var match in result.Matches)
                     SearchResults.Add(new SearchResultItem(
                         match.Path.ToDisplayPath(), match.Name, match.TypeText, match.ValueText, match.Path));
+                RememberSearch(text);
                 StatusText = $"深度搜索 \"{text}\": {result.Matches.Count} 个结果,访问 {result.NodesVisited} 个节点"
-                    + (result.Truncated ? "(结果可能不完整: 达到深度/节点数/超时边界)" : string.Empty);
+                    + (result.Truncated ? "(结果可能不完整: 达到深度/节点数/超时边界)" : string.Empty)
+                    + (unsupported ? "(深度搜索不支持 editable/changed/error 过滤,已忽略)" : string.Empty);
             }
         }
         catch (OperationCanceledException)
@@ -243,6 +302,18 @@ public partial class ObjectViewerViewModel : ObservableObject
         }
 
         UpdateBottomState();
+    }
+
+    /// <summary>Keeps the five most recent distinct queries for the editable search box dropdown.</summary>
+    private void RememberSearch(string text)
+    {
+        var existing = RecentSearches.FirstOrDefault(s => string.Equals(s, text, StringComparison.Ordinal));
+        if (existing is not null)
+            RecentSearches.Remove(existing);
+
+        RecentSearches.Insert(0, text);
+        while (RecentSearches.Count > 5)
+            RecentSearches.RemoveAt(RecentSearches.Count - 1);
     }
 
     [RelayCommand]
@@ -402,6 +473,8 @@ public partial class ObjectViewerViewModel : ObservableObject
         EditTitle = $"编辑 {row.Node.Name}";
         EditTypeHint = BuildEditHint(node.DeclaredType);
         EditText = EditValueParser.ToEditString(node.RawValue, session.Options.Culture);
+        EditOriginalValue = EditText;
+        EditChoices = EditValueParser.GetEditChoices(node.DeclaredType);
         EditError = null;
         IsEditing = true;
         RequestEditFocus?.Invoke();
@@ -430,6 +503,7 @@ public partial class ObjectViewerViewModel : ObservableObject
                 IsEditing = false;
                 await SyncAfterEditAsync(vm);
                 StatusText = $"已写入 {vm.Node.Name}";
+                NotifyUndoRedoStateChanged();
             }
             else
             {
@@ -449,7 +523,190 @@ public partial class ObjectViewerViewModel : ObservableObject
     {
         _editingNodeVm = null;
         EditError = null;
+        EditChoices = null;
         IsEditing = false;
+    }
+
+    // ---------- Undo / Redo (Ctrl+Z / Ctrl+Y; journal lives in the Core session) ----------
+
+    [RelayCommand(CanExecute = nameof(CanUndoEdit))]
+    private async Task UndoAsync()
+    {
+        var session = _session;
+        var entry = session?.EditJournal.PeekUndo();
+        if (session is null || entry is null)
+            return;
+
+        NodeEditResult result;
+        try
+        {
+            result = await Task.Run(() => session.Explorer.UndoAsync(session.SessionToken));
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(_session, session) || session.IsDisposed)
+            return;
+
+        NotifyUndoRedoStateChanged();
+        if (result.Success)
+        {
+            await SyncAfterJournalReplayAsync(entry.Node);
+            StatusText = $"已撤销 {entry.NodeName}";
+        }
+        else
+        {
+            StatusText = $"撤销失败: {result.Error}";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRedoEdit))]
+    private async Task RedoAsync()
+    {
+        var session = _session;
+        var entry = session?.EditJournal.PeekRedo();
+        if (session is null || entry is null)
+            return;
+
+        NodeEditResult result;
+        try
+        {
+            result = await Task.Run(() => session.Explorer.RedoAsync(session.SessionToken));
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(_session, session) || session.IsDisposed)
+            return;
+
+        NotifyUndoRedoStateChanged();
+        if (result.Success)
+        {
+            await SyncAfterJournalReplayAsync(entry.Node);
+            StatusText = $"已重做 {entry.NodeName}";
+        }
+        else
+        {
+            StatusText = $"重做失败: {result.Error}";
+        }
+    }
+
+    private bool CanUndoEdit => _session?.EditJournal.CanUndo ?? false;
+
+    private bool CanRedoEdit => _session?.EditJournal.CanRedo ?? false;
+
+    /// <summary>Call after any journal cursor movement so toolbar buttons and shortcuts re-query.</summary>
+    private void NotifyUndoRedoStateChanged()
+    {
+        UndoCommand.NotifyCanExecuteChanged();
+        RedoCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>Syncs the replayed node's row when it is still visible in the loaded tree.</summary>
+    private async Task SyncAfterJournalReplayAsync(ObjectNode node)
+    {
+        var vm = FindVmByNode(_rootVm, node);
+        if (vm is not null)
+            await SyncAfterEditAsync(vm);
+    }
+
+    private static ObjectNodeViewModel? FindVmByNode(ObjectNodeViewModel? start, ObjectNode node)
+    {
+        if (start is null)
+            return null;
+        if (ReferenceEquals(start.Node, node))
+            return start;
+
+        foreach (var child in start.ChildVms)
+        {
+            if (FindVmByNode(child, node) is { } found)
+                return found;
+        }
+
+        return null;
+    }
+
+    // ---------- Watch commands ----------
+
+    /// <summary>Adds the selected node's stable path to the watch list and refreshes it (FR-074).</summary>
+    [RelayCommand]
+    private async Task AddToWatchAsync(VisibleObjectNode? row)
+    {
+        var node = row?.Node.Node;
+        if (node is null)
+            return;
+
+        if (node.Kind is ObjectNodeKind.LoadMore or ObjectNodeKind.Truncated or ObjectNodeKind.Loading or ObjectNodeKind.Error)
+        {
+            StatusText = "该节点不支持 Watch";
+            return;
+        }
+
+        var stablePath = node.Path.ToStablePath();
+        if (_watchTargets.Any(t => string.Equals(t.StablePath, stablePath, StringComparison.Ordinal)))
+        {
+            StatusText = $"已在 Watch 中: {node.Path.ToDisplayPath()}";
+            return;
+        }
+
+        _watchTargets.Add(new WatchTarget(stablePath, node.Path.ToDisplayPath(), node.Name));
+        await RefreshWatchAsync();
+        StatusText = $"已添加 Watch: {node.Path.ToDisplayPath()}";
+    }
+
+    [RelayCommand]
+    private async Task RemoveFromWatchAsync(WatchEntry? entry)
+    {
+        if (entry is null)
+            return;
+
+        _watchTargets.RemoveAll(t => string.Equals(t.StablePath, entry.StablePath, StringComparison.Ordinal));
+        await RefreshWatchAsync();
+    }
+
+    /// <summary>Resolves every watch target against the live graph; getters run off the UI thread.</summary>
+    [RelayCommand]
+    public async Task RefreshWatchAsync()
+    {
+        var session = _session;
+        var service = _watchService;
+        if (session is null || service is null)
+            return;
+
+        if (_watchTargets.Count == 0)
+        {
+            WatchItems.Clear();
+            UpdateBottomState();
+            return;
+        }
+
+        var targets = _watchTargets.ToArray();
+        IReadOnlyList<WatchEntry> entries;
+        try
+        {
+            entries = await Task.Run(() => service.Refresh(targets));
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(_session, session) || session.IsDisposed)
+            return;
+
+        WatchItems.Clear();
+        foreach (var entry in entries)
+            WatchItems.Add(entry);
+
+        var changed = entries.Count(e => e.Status == WatchStatus.Changed);
+        var invalid = entries.Count(e => e.Status == WatchStatus.Invalid);
+        BottomTabIndex = WatchTabIndex;
+        UpdateBottomState();
+        StatusText = $"Watch: {entries.Count} 项,{changed} 个变化,{invalid} 个失效";
     }
 
     private static string DescribeEditFailure(NodeEditResult result)
@@ -508,6 +765,10 @@ public partial class ObjectViewerViewModel : ObservableObject
         StatusText = $"{name} 已创建(仅含已加载节点,敏感值只保存掩码)";
     }
 
+    /// <summary>
+    /// Diffs the base snapshot (A) against either a second snapshot (B) or the live tree.
+    /// Diff items carry stable paths so they can navigate back into the tree (FR-112).
+    /// </summary>
     [RelayCommand]
     private void CompareSnapshots()
     {
@@ -515,29 +776,250 @@ public partial class ObjectViewerViewModel : ObservableObject
         var before = SelectedSnapshot?.Snapshot;
         if (session?.Root is null || before is null)
         {
-            StatusText = "请先选择一个要对比的快照";
+            StatusText = "请先选择基准快照(A)";
             return;
         }
 
-        var after = SnapshotBuilder.Capture("current", session.Root, session.Options);
+        var after = SelectedSnapshotB?.Snapshot
+            ?? SnapshotBuilder.Capture("current", session.Root, session.Options);
         var diff = SnapshotDiffer.Diff(before, after);
+        _lastDiff = diff;
+        ApplyDiffFilter();
 
+        BottomTabIndex = 1;
+        UpdateBottomState();
+        StatusText = (SelectedSnapshotB is null ? "对比完成(A vs 当前): " : "对比完成(A vs B): ")
+            + $"{diff.Count(SnapshotNodeState.Added)} 新增 / {diff.Count(SnapshotNodeState.Removed)} 移除 / "
+            + $"{diff.Count(SnapshotNodeState.Changed)} 变化 / {diff.Count(SnapshotNodeState.TypeChanged)} 类型变化 / {diff.UnchangedCount} 未变化";
+    }
+
+    /// <summary>Rebuilds the visible diff list from _lastDiff under the current filter.</summary>
+    private void ApplyDiffFilter()
+    {
         DiffResults.Clear();
-        foreach (var difference in diff.Differences)
+        if (_lastDiff is null)
+            return;
+
+        var filter = DiffFilterIndex switch
         {
+            1 => SnapshotNodeState.Changed,
+            2 => SnapshotNodeState.Added,
+            3 => SnapshotNodeState.Removed,
+            4 => SnapshotNodeState.TypeChanged,
+            _ => (SnapshotNodeState?)null,
+        };
+
+        foreach (var difference in _lastDiff.Differences)
+        {
+            if (filter is not null && difference.State != filter)
+                continue;
+
             var detail = difference.State switch
             {
                 SnapshotNodeState.Added => $"+ {difference.After}",
                 SnapshotNodeState.Removed => $"- {difference.Before}",
                 _ => $"{difference.Before} → {difference.After}",
             };
-            DiffResults.Add(new DiffResultItem(difference.State.ToString(), difference.DisplayPath, detail));
+            DiffResults.Add(new DiffResultItem(
+                difference.State.ToString(), difference.DisplayPath, detail, difference.StablePath));
+        }
+    }
+
+    partial void OnDiffFilterIndexChanged(int value)
+        => ApplyDiffFilter();
+
+    /// <summary>Navigates the tree to a diff item's node (expands ancestors; reports misses).</summary>
+    [RelayCommand]
+    private async Task NavigateToDiffAsync(DiffResultItem? item)
+    {
+        if (item is null)
+            return;
+
+        if (!ObjectPathResolver.TryParseStablePath(item.StablePath, out var path))
+        {
+            StatusText = $"无法解析稳定路径: {item.StablePath}";
+            return;
         }
 
-        BottomTabIndex = 1;
-        UpdateBottomState();
-        StatusText = $"对比完成: {diff.Count(SnapshotNodeState.Added)} 新增 / {diff.Count(SnapshotNodeState.Removed)} 移除 / "
-            + $"{diff.Count(SnapshotNodeState.Changed)} 变化 / {diff.Count(SnapshotNodeState.TypeChanged)} 类型变化 / {diff.UnchangedCount} 未变化";
+        var found = await NavigateToAsync(path);
+        StatusText = found
+            ? $"已定位: {item.DisplayPath}"
+            : $"无法定位: {item.DisplayPath}(节点未加载或已不存在)";
+    }
+
+    [RelayCommand]
+    private void SaveSnapshot(SnapshotRecord? record)
+    {
+        if (record is not { Snapshot: { } snapshot })
+        {
+            StatusText = "请先选择要保存的快照";
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "保存快照",
+            Filter = $"对象快照 (*{SnapshotJson.FileExtension})|*{SnapshotJson.FileExtension}",
+            FileName = SanitizeFileName(record.DisplayName) + SnapshotJson.FileExtension,
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        try
+        {
+            File.WriteAllText(dialog.FileName, SnapshotJson.Serialize(snapshot));
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"保存快照失败: {ex.Message}";
+            return;
+        }
+
+        StatusText = $"快照已保存到 {dialog.FileName}(仅含掩码值)";
+    }
+
+    [RelayCommand]
+    private void LoadSnapshots()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "打开快照",
+            Filter = $"对象快照 (*{SnapshotJson.FileExtension})|*{SnapshotJson.FileExtension}|JSON 文件 (*.json)|*.json",
+            Multiselect = true,
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var loaded = 0;
+        foreach (var file in dialog.FileNames)
+        {
+            ObjectSnapshot? snapshot;
+            try
+            {
+                snapshot = SnapshotJson.Deserialize(File.ReadAllText(file));
+            }
+            catch (Exception ex)
+            {
+                StatusText = $"读取 {Path.GetFileName(file)} 失败: {ex.Message}";
+                continue;
+            }
+
+            if (snapshot is null)
+            {
+                StatusText = $"{Path.GetFileName(file)} 不是有效的快照文件";
+                continue;
+            }
+
+            Snapshots.Add(new SnapshotRecord($"{snapshot.Name} @ {Path.GetFileName(file)}", snapshot.CreatedAt, snapshot));
+            loaded++;
+        }
+
+        if (loaded > 0)
+            StatusText = $"已加载 {loaded} 个快照(可与当前树或彼此对比)";
+    }
+
+    [RelayCommand]
+    private void RenameSnapshot(SnapshotRecord? record)
+    {
+        if (record is null)
+            return;
+
+        var name = Controls.InputDialog.Show(
+            System.Windows.Application.Current?.MainWindow, "重命名快照", "快照名称:", record.DisplayName);
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        var renamed = record with { DisplayName = name };
+        var index = Snapshots.IndexOf(record);
+        Snapshots[index] = renamed;
+        if (ReferenceEquals(SelectedSnapshot, record))
+            SelectedSnapshot = renamed;
+        if (ReferenceEquals(SelectedSnapshotB, record))
+            SelectedSnapshotB = renamed;
+    }
+
+    [RelayCommand]
+    private void DeleteSnapshot(SnapshotRecord? record)
+    {
+        if (record is null)
+            return;
+
+        Snapshots.Remove(record);
+        if (ReferenceEquals(SelectedSnapshot, record))
+            SelectedSnapshot = null;
+        if (ReferenceEquals(SelectedSnapshotB, record))
+            SelectedSnapshotB = null;
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = name.Where(c => !invalid.Contains(c)).ToArray();
+        var clean = new string(chars).Trim();
+        return clean.Length == 0 ? "snapshot" : clean;
+    }
+
+    /// <summary>
+    /// Exports a Markdown report of the selected snapshot (or, when none is selected,
+    /// a fresh capture of the current tree). Reports are built from snapshot data
+    /// only, so they can never bypass masking (NFR-023).
+    /// </summary>
+    [RelayCommand]
+    private void ExportSnapshotReport(SnapshotRecord? record)
+    {
+        var session = _session;
+        if (record is { Snapshot: { } snapshot })
+        {
+            WriteReport(() => SnapshotReportBuilder.BuildMarkdown(snapshot), SanitizeFileName(record.DisplayName), "快照报告");
+            return;
+        }
+
+        if (session?.Root is null)
+        {
+            StatusText = "没有可导出的内容(先选择快照或打开一个对象)";
+            return;
+        }
+
+        var current = SnapshotBuilder.Capture("current", session.Root, session.Options);
+        WriteReport(() => SnapshotReportBuilder.BuildMarkdown(current), "current-report", "当前树报告");
+    }
+
+    [RelayCommand]
+    private void ExportDiffReport()
+    {
+        if (_lastDiff is null || SelectedSnapshot is null)
+        {
+            StatusText = "请先执行快照对比,再导出 Diff 报告";
+            return;
+        }
+
+        var beforeName = SelectedSnapshot.DisplayName;
+        var afterName = SelectedSnapshotB?.DisplayName ?? "当前实时树";
+        WriteReport(() => SnapshotReportBuilder.BuildMarkdownDiff(beforeName, afterName, _lastDiff), "diff-report", "对比报告");
+    }
+
+    private void WriteReport(Func<string> build, string fileBaseName, string title)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = $"导出{title}",
+            Filter = "Markdown 报告 (*.md)|*.md",
+            FileName = fileBaseName + ".md",
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        try
+        {
+            File.WriteAllText(dialog.FileName, build());
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"导出{title}失败: {ex.Message}";
+            return;
+        }
+
+        StatusText = $"{title}已导出: {dialog.FileName}(敏感值已脱敏)";
     }
 
     // ---------- Copy ----------
@@ -569,5 +1051,5 @@ public partial class ObjectViewerViewModel : ObservableObject
     }
 
     private void UpdateBottomState()
-        => HasBottomContent = SearchResults.Count > 0 || DiffResults.Count > 0;
+        => HasBottomContent = SearchResults.Count > 0 || DiffResults.Count > 0 || WatchItems.Count > 0;
 }

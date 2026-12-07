@@ -7,6 +7,8 @@ namespace ObjectViewer.Core.Members;
 /// Per-member inclusion/behavior decision (PRD FR-025). CanWrite is the
 /// policy-effective editability: the member must have a setter AND pass the
 /// session edit policy (FR-121); sensitive members are never writable.
+/// EditBlockedReason explains a CanWrite=false decision for included members
+/// (display-only; the write path re-validates).
 /// </summary>
 public sealed record MemberDecision(
     bool Include,
@@ -15,7 +17,8 @@ public sealed record MemberDecision(
     bool IsSensitive,
     string DisplayName,
     int Order,
-    string? ExclusionReason = null)
+    string? ExclusionReason = null,
+    string? EditBlockedReason = null)
 {
     public static MemberDecision Exclude(string reason) => new(false, false, false, false, string.Empty, 0, reason);
 }
@@ -48,14 +51,36 @@ public sealed class DefaultMemberPolicy(ISensitiveDataPolicy sensitivePolicy) : 
             return MemberDecision.Exclude("Non-public members disabled");
 
         var isSensitive = sensitivePolicy.IsSensitive(member.MemberInfo);
+        var canWrite = member.CanWrite && !isSensitive && IsEditAllowed(member, options);
 
         return new MemberDecision(
             Include: true,
             CanRead: true,
-            CanWrite: member.CanWrite && !isSensitive && IsEditAllowed(member, options),
+            CanWrite: canWrite,
             IsSensitive: isSensitive,
             DisplayName: member.DisplayName,
-            Order: member.Order);
+            Order: member.Order,
+            EditBlockedReason: canWrite ? null : DescribeEditBlock(member, isSensitive, options));
+    }
+
+    /// <summary>
+    /// User-presentable explanation of a CanWrite=false decision, checked in the same
+    /// order the CanWrite gates are evaluated (sensitive beats no-setter beats policy),
+    /// so the reason always matches the gate that actually rejected the member.
+    /// </summary>
+    private static string? DescribeEditBlock(MemberAccessor member, bool isSensitive, InspectionOptions options)
+    {
+        if (isSensitive)
+            return "敏感成员在任何编辑策略下都不可编辑";
+        if (!member.CanWrite)
+            return "成员没有 setter";
+        return options.EditPolicy switch
+        {
+            EditPolicyMode.ReadOnly => "编辑策略为 ReadOnly(当前会话只读)",
+            EditPolicyMode.PublicSetters => "编辑策略 PublicSetters 要求公共 setter",
+            EditPolicyMode.ExplicitlyAllowedMembers => "编辑策略要求 [ObjectViewerEditable] 标记",
+            _ => null,
+        };
     }
 
     /// <summary>

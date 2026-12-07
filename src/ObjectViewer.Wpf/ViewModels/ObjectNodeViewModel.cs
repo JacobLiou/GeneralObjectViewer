@@ -52,6 +52,15 @@ public partial class ObjectNodeViewModel : ObservableObject
     /// <summary>True when the member may be edited under the session edit policy (PRD FR-012/121).</summary>
     public bool CanEdit => Node.CanEdit;
 
+    /// <summary>Why this member node is not editable (null when editable or structural; display-only).</summary>
+    public string? EditBlockedReason => Node.EditBlockedReason;
+
+    /// <summary>True when a read-only marker glyph with a reason tooltip should be shown next to the value.</summary>
+    public bool ShowEditBlockedReason
+        => !Node.CanEdit
+            && Node.EditBlockedReason is not null
+            && Node.Kind is ObjectNodeKind.Property or ObjectNodeKind.Field;
+
     public bool ShowToggle => Node.CanExpand || IsLoadMore;
 
     public string ToggleGlyph => IsExpanded ? "▾" : "▸";
@@ -109,6 +118,8 @@ public partial class ObjectNodeViewModel : ObservableObject
         OnPropertyChanged(nameof(IsMasked));
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(CanEdit));
+        OnPropertyChanged(nameof(EditBlockedReason));
+        OnPropertyChanged(nameof(ShowEditBlockedReason));
     }
 
     partial void OnIsExpandedChanged(bool value)

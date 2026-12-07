@@ -48,7 +48,8 @@ public sealed class DefaultObjectAdapter : IObjectAdapter
                 Owner: owner,
                 ReadError: error,
                 IsSensitive: decision.IsSensitive,
-                CanEdit: decision.CanWrite && decision.CanRead));
+                CanEdit: decision.CanWrite && decision.CanRead,
+                EditBlockedReason: decision.EditBlockedReason));
         }
 
         return Task.FromResult(new ChildPageResult(children));

@@ -1,5 +1,6 @@
 using ObjectViewer.Core.Adapters;
 using ObjectViewer.Core.Diagnostics;
+using ObjectViewer.Core.Editing;
 using ObjectViewer.Core.Formatting;
 using ObjectViewer.Core.Members;
 
@@ -61,6 +62,9 @@ public sealed class InspectionSession : IAsyncDisposable
 
     /// <summary>Priority-ordered custom text→value converters consulted before the built-in parser (FR-123).</summary>
     public IReadOnlyList<Editing.IEditValueConverter> EditConverters { get; }
+
+    /// <summary>In-session edit history for undo/redo; bound to this session's object graph.</summary>
+    public EditJournal EditJournal { get; } = new();
 
     public ISensitiveDataPolicy SensitivePolicy { get; }
 
