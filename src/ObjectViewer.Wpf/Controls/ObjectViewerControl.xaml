@@ -44,6 +44,16 @@
                 <Button Style="{StaticResource ToolButton}" Content="重做" Command="{Binding RedoCommand}" ToolTip="重做最近一次撤销 (Ctrl+Y)"/>
                 <CheckBox Content="高亮变化" IsChecked="{Binding HighlightChanges}" VerticalContentAlignment="Center" Margin="6,0,10,0"/>
 
+                <CheckBox Content="热力图" IsChecked="{Binding HeatMapEnabled}" VerticalContentAlignment="Center"/>
+                <ComboBox SelectedIndex="{Binding HeatMetricIndex}" MinWidth="66" Margin="4,0,10,0" VerticalContentAlignment="Center"
+                          IsEnabled="{Binding HeatMapEnabled}" ToolTip="按指标给已加载节点上色(绿→黄→红,相对最大值)">
+                    <ComboBoxItem Content="耗时"/>
+                    <ComboBoxItem Content="变化"/>
+                    <ComboBoxItem Content="错误"/>
+                    <ComboBoxItem Content="刷新"/>
+                    <ComboBoxItem Content="子节点"/>
+                </ComboBox>
+
                 <Button Style="{StaticResource ToolButton}" Content="📸 快照" Command="{Binding CaptureSnapshotCommand}"/>
                 <ComboBox ItemsSource="{Binding Snapshots}"
                           DisplayMemberPath="DisplayName"
@@ -112,6 +122,9 @@
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Background" Value="#FFFFF3C4"/>
                             </MultiDataTrigger>
+                            <DataTrigger Binding="{Binding Node.HasHeat}" Value="True">
+                                <Setter Property="Background" Value="{Binding Node.HeatBrush}"/>
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </DataGrid.RowStyle>

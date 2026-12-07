@@ -116,6 +116,14 @@ public partial class ObjectViewerViewModel : ObservableObject
     [ObservableProperty]
     private bool highlightChanges = true;
 
+    /// <summary>Colors loaded rows by <see cref="HeatMetricIndex"/>, normalized to the max.</summary>
+    [ObservableProperty]
+    private bool heatMapEnabled;
+
+    /// <summary>0=耗时 1=变化 2=错误 3=刷新 4=子节点数.</summary>
+    [ObservableProperty]
+    private int heatMetricIndex;
+
     [ObservableProperty]
     private string statusText = string.Empty;
 
@@ -313,6 +321,7 @@ public partial class ObjectViewerViewModel : ObservableObject
         }
 
         VisibleNodes.Expand(vm);
+        RecomputeHeat();
     }
 
     private async Task LoadMoreAsync(ObjectNodeViewModel marker)
@@ -334,6 +343,7 @@ public partial class ObjectViewerViewModel : ObservableObject
             collectionVm.AppendChildVms(result.Children);
             var newRows = collectionVm.ChildVms.TakeLast(result.Children.Count).ToList();
             VisibleNodes.ReplaceMarker(marker, newRows);
+            RecomputeHeat();
         }
         finally
         {
@@ -540,6 +550,7 @@ public partial class ObjectViewerViewModel : ObservableObject
             return;
 
         await ApplyRefreshAsync(target);
+        RecomputeHeat();
         StatusText = $"刷新完成: {result.RefreshedCount} 个节点,{result.ChangedCount} 个变化,{result.InvalidatedCount} 个已失效重载";
     }
 
@@ -571,6 +582,72 @@ public partial class ObjectViewerViewModel : ObservableObject
 
         foreach (var child in vm.ChildVms.ToList())
             await ApplyRefreshAsync(child);
+    }
+
+    // ---------- Heat map (per-node statistics) ----------
+
+    partial void OnHeatMapEnabledChanged(bool value) => RecomputeHeat();
+
+    partial void OnHeatMetricIndexChanged(int value) => RecomputeHeat();
+
+    /// <summary>Recomputes heat brushes for every loaded node against the metric maximum.</summary>
+    private void RecomputeHeat()
+    {
+        var vms = new List<ObjectNodeViewModel>();
+        if (_rootVm is not null)
+            CollectLoadedVms(_rootVm, vms);
+
+        var max = 0.0;
+        foreach (var vm in vms)
+            max = Math.Max(max, MetricOf(vm.Node));
+
+        foreach (var vm in vms)
+            vm.HeatBrush = HeatMapEnabled && max > 0 && MetricOf(vm.Node) / max >= 0.15
+                ? HeatBrushFor(MetricOf(vm.Node) / max)
+                : null;
+    }
+
+    private static void CollectLoadedVms(ObjectNodeViewModel vm, List<ObjectNodeViewModel> into)
+    {
+        into.Add(vm);
+        foreach (var child in vm.ChildVms)
+            CollectLoadedVms(child, into);
+    }
+
+    private double MetricOf(ObjectNode node)
+        => HeatMetricIndex switch
+        {
+            0 => node.Stats.MaxReadMs,
+            1 => node.Stats.ChangeCount,
+            2 => node.Stats.ErrorCount,
+            3 => node.Stats.RefreshCount,
+            4 => node.Children.Count,
+            _ => node.Stats.MaxReadMs,
+        };
+
+    /// <summary>green → yellow → red gradient over a 0..1 score.</summary>
+    private static Brush HeatBrushFor(double score)
+    {
+        var clamped = Math.Clamp(score, 0, 1);
+        byte r, g, b;
+        if (clamped < 0.5)
+        {
+            var t = clamped * 2;
+            r = (byte)(200 + (255 - 200) * t);   // C8 → FF
+            g = (byte)(230 + (243 - 230) * t);   // E6 → F3
+            b = (byte)(201 + (196 - 201) * t);   // C9 → C4
+        }
+        else
+        {
+            var t = (clamped - 0.5) * 2;
+            r = 255;
+            g = (byte)(243 + (154 - 243) * t);   // F3 → 9A
+            b = (byte)(196 + (154 - 196) * t);   // C4 → 9A
+        }
+
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
     }
 
     // ---------- Edit (PRD FR-122: input → convert → write → re-read → feedback) ----------

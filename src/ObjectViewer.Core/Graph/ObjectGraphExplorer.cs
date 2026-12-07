@@ -69,7 +69,9 @@ public sealed class ObjectGraphExplorer
 
                 var adapterContext = new ObjectAdapterContext(node.RawValue, node.DeclaredType, node.Accessor?.MemberInfo);
                 var adapter = _session.Adapters.Resolve(adapterContext, _session);
+                var loadStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 var page = await adapter.GetChildrenAsync(node, _session, linked.Token).ConfigureAwait(false);
+                node.Stats.RecordChildrenLoad(System.Diagnostics.Stopwatch.GetElapsedTime(loadStart), page.Children.Count);
 
                 if (IsStale(generation))
                 {
@@ -160,7 +162,9 @@ public sealed class ObjectGraphExplorer
 
                 var adapterContext = new ObjectAdapterContext(node.RawValue, node.DeclaredType, node.Accessor?.MemberInfo);
                 var adapter = _session.Adapters.Resolve(adapterContext, _session);
+                var loadStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 var page = await adapter.GetChildrenAsync(node, _session, linked.Token).ConfigureAwait(false);
+                node.Stats.RecordChildrenLoad(System.Diagnostics.Stopwatch.GetElapsedTime(loadStart), page.Children.Count);
 
                 if (IsStale(generation))
                     return NodeLoadResult.Stale();
@@ -360,6 +364,7 @@ public sealed class ObjectGraphExplorer
 
         node.Error = null;
         node.HasChanged = true;
+        node.Stats.RecordChange();
         node.Version++;
         _session.Diagnostics.Record("EditApplied", node.Name, node.NodeId);
         ReReadAfterWrite(node);
@@ -400,9 +405,12 @@ public sealed class ObjectGraphExplorer
     /// <summary>Re-reads the member and re-describes the node; getter failures become the node error.</summary>
     private void ReReadAfterWrite(ObjectNode node)
     {
+        var readStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var (value, error) = MemberReader.Read(node.Accessor!, node.Owner!, _session, node.NodeId);
+        node.Stats.RecordRead(System.Diagnostics.Stopwatch.GetElapsedTime(readStart));
         if (error is not null)
         {
+            node.Stats.RecordError();
             node.Error = NodeError.FromException(error);
             node.Display = new ValueDisplay(
                 TruncateText($"{node.Error.ExceptionType}: {node.Error.Message}"),
@@ -446,6 +454,7 @@ public sealed class ObjectGraphExplorer
 
     private RefreshOutcome RefreshNode(ObjectNode node)
     {
+        node.Stats.RecordRefresh();
         var oldText = node.Display.Text;
         var oldTypeText = node.Display.TypeText;
         var oldRuntimeType = node.RuntimeType;
@@ -453,9 +462,12 @@ public sealed class ObjectGraphExplorer
 
         if (node.Accessor is not null && node.Owner is not null)
         {
+            var readStart = System.Diagnostics.Stopwatch.GetTimestamp();
             var (value, error) = MemberReader.Read(node.Accessor, node.Owner, _session, node.NodeId);
+            node.Stats.RecordRead(System.Diagnostics.Stopwatch.GetElapsedTime(readStart));
             if (error is not null)
             {
+                node.Stats.RecordError();
                 var nodeError = NodeError.FromException(error);
                 var isNew = node.Error?.Message != nodeError.Message;
                 node.Error = nodeError;
@@ -474,6 +486,8 @@ public sealed class ObjectGraphExplorer
                 || node.Display.TypeText != oldTypeText
                 || node.RuntimeType != oldRuntimeType;
             node.HasChanged = changed;
+            if (changed)
+                node.Stats.RecordChange();
 
             if (node.RuntimeType != oldRuntimeType && hadChildren)
             {

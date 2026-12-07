@@ -232,6 +232,16 @@ public static class ValueViewBuilder
         };
         if (node.Error is not null)
             fields.Add(new("错误", node.Error.Message));
+
+        var stats = node.Stats;
+        if (stats.ReadCount > 0 || stats.RefreshCount > 0 || stats.LastChildrenLoadCount > 0)
+        {
+            fields.Add(new("统计", $"刷新 {stats.RefreshCount} · 变化 {stats.ChangeCount} · 错误 {stats.ErrorCount}"));
+            if (stats.ReadCount > 0)
+                fields.Add(new("读取耗时", $"平均 {stats.AverageReadMs:F2}ms · 最大 {stats.MaxReadMs:F2}ms · 最近 {stats.LastReadMs:F2}ms (×{stats.ReadCount})"));
+            if (stats.LastChildrenLoadCount > 0)
+                fields.Add(new("子级加载", $"{stats.LastChildrenLoadMs:F1}ms / {stats.LastChildrenLoadCount} 项"));
+        }
         return fields;
     }
 }

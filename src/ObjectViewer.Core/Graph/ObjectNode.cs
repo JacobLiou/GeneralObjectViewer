@@ -66,6 +66,9 @@ public sealed class ObjectNode
     /// <summary>Set when a refresh observed a changed value/type; consumed by change highlighting (PRD FR-105).</summary>
     public bool HasChanged { get; internal set; }
 
+    /// <summary>Per-node getter/refresh/change/error counters for the heat-map view.</summary>
+    public NodeStatistics Stats { get; } = new();
+
     /// <summary>
     /// Adapter-specific continuation state for paging (offset cursor, materialized
     /// dictionary state, format-specific entry caches). Part of the adapter contract:

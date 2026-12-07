@@ -26,6 +26,13 @@
 - 支持视图:JSON 格式化 / XML 格式化 / Hex dump(偏移+十六进制+ASCII,64KB 截断)/ 图片预览(PNG/JPEG/GIF/BMP/ICO/WebP 魔数嗅探)/ 枚举成员(当前值高亮)/ Exception(元数据字段+堆栈)/ Task 状态 / CancellationToken 状态 / 通用元数据回退(含运行时类型、稳定路径、错误)
 - WPF:`ValueViewerWindow` 非模态窗口(可并排开多个),值单元格右键"查看值…"进入
 
+### 性能统计与热力图
+
+- `Core.Graph.NodeStatistics`:每节点计数器——getter 重读耗时(次数/累计/最大/最近)、子级批量加载耗时与数量、刷新/变化/错误次数;挂在 `ObjectNode.Stats` 上随刷新存活
+- 埋点:`RefreshNode`/`ReReadAfterWrite` 逐节点 getter 计时,`LoadChildrenAsync`/`LoadMoreAsync` 批量加载计时,编辑成功计入变化
+- WPF:工具栏"热力图"开关 + 指标选择(耗时/变化/错误/刷新/子节点数);已加载节点按指标相对最大值上绿→黄→红渐变色(低于 15% 不着色),展开/分页/刷新后自动重算
+- 数值明细并入"查看值"通用视图的统计字段
+
 ## 1.1.0 — 编辑体验完善与诊断基础 (2026-12-07)
 
 应用版本 1.1(与 `doc/PRD-SDK.md` 的 SDK 里程碑编号相互独立)。对应 `TODO.md` 第一阶段。

@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ObjectViewer.Core.Graph;
 
@@ -34,6 +35,14 @@ public partial class ObjectNodeViewModel : ObservableObject
 
     [ObservableProperty]
     private bool isChanged;
+
+    /// <summary>Precomputed heat-map row brush (null = no heat); set by the owner's metric pass.</summary>
+    [ObservableProperty]
+    private Brush? heatBrush;
+
+    public bool HasHeat => HeatBrush is not null;
+
+    partial void OnHeatBrushChanged(Brush? value) => OnPropertyChanged(nameof(HasHeat));
 
     public string Name => Node.Name;
 
