@@ -21,6 +21,7 @@ public sealed class PluginCatalogTests
         Assert.Equal("demo-plugin", plugin.Name);
         Assert.Equal("1.2.3", plugin.Version);
         Assert.Single(plugin.Formatters);
+        Assert.Single(plugin.ViewProviders);
 
         var request = new InspectionRequest
         {
@@ -32,6 +33,9 @@ public sealed class PluginCatalogTests
         await using var session = InspectionSessionFactory.Start(request);
 
         Assert.Equal("PLUGIN-FORMATTED", session.Root!.Display.Text);
+
+        var view = Viewers.ValueViewBuilder.Build(session.Root, plugin.ViewProviders);
+        Assert.StartsWith("PLUGIN-VIEW", view!.Title);
     }
 
     [Fact]

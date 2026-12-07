@@ -1081,7 +1081,8 @@ public partial class ObjectViewerViewModel : ObservableObject
         if (node is null)
             return;
 
-        var view = ValueViewBuilder.Build(node);
+        var providers = _pluginCatalog.Plugins.SelectMany(p => p.ViewProviders).ToArray();
+        var view = ValueViewBuilder.Build(node, providers);
         if (view is null)
         {
             StatusText = "该节点没有可查看的值";

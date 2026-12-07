@@ -120,7 +120,8 @@ public sealed class PluginCatalog : IDisposable
             path,
             Grab(plugin.CreateAdapters),
             Grab(plugin.CreateFormatters),
-            Grab(plugin.CreateEditConverters));
+            Grab(plugin.CreateEditConverters),
+            Grab(plugin.CreateViewProviders));
     }
 
     private static string? SafeString(Func<string> get)

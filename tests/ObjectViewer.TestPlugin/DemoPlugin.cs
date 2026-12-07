@@ -1,6 +1,8 @@
 using ObjectViewer.Core.Formatting;
+using ObjectViewer.Core.Graph;
 using ObjectViewer.Core.Metadata;
 using ObjectViewer.Core.Plugins;
+using ObjectViewer.Core.Viewers;
 using ObjectViewer.TestModels;
 
 namespace ObjectViewer.TestPlugin;
@@ -19,6 +21,31 @@ public sealed class DemoPlugin : IObjectViewerPlugin
 
     public IEnumerable<IObjectValueFormatter> CreateFormatters()
         => [new IntMarkerFormatter()];
+
+    public IEnumerable<IValueViewProvider> CreateViewProviders()
+        => [new IntViewProvider()];
+}
+
+/// <summary>
+/// Fixture view provider: ints get a plugin-supplied breakdown view
+/// (decimal/hex/binary in one body) — proves renderer extensibility end to end.
+/// </summary>
+public sealed class IntViewProvider : IValueViewProvider
+{
+    public const string MarkerTitle = "PLUGIN-VIEW";
+
+    public int Priority => 1000;
+
+    public string Name => "demo-int-view";
+
+    public ValueView? TryCreateView(ObjectNode node)
+    {
+        if (node.RawValue is not int value)
+            return null;
+
+        var body = $"decimal: {value}\nhex: 0x{value:X}\nbinary: 0b{Convert.ToString(value, 2)}";
+        return new ValueView(ValueViewKind.Text, $"{MarkerTitle} {node.Path.ToDisplayPath()}", body, null, null, null);
+    }
 }
 
 public sealed class IntMarkerFormatter : IObjectValueFormatter

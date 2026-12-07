@@ -14,6 +14,13 @@
 - WPF:工具栏"🧩 加载插件"选择 .dll,重新加载对象后生效;状态栏报告已加载插件
 - 测试夹具 `tests/ObjectViewer.TestPlugin`:贡献 int/LinkedNode 格式化器,验证 ALC 共享宿主依赖
 
+### 自定义渲染器
+
+- `Core.Viewers.IValueViewProvider`:值查看器扩展点——`ValueViewBuilder.Build(node, providers)` 先按优先级问 provider(返回 null 继续),单个 provider 抛异常被隔离回退内置视图
+- **掩码边界**:敏感节点**永不调用 provider**(NFR-023——provider 能拿到节点,放行敏感节点等于把掩码决策交给插件);provider 只能产出 `ValueView` 内容(文本/字段表/枚举行),控件级自定义 UI 不在此范围
+- 插件契约扩展:`IObjectViewerPlugin.CreateViewProviders()`;`LoadedPlugin.ViewProviders` 急切物化
+- WPF:`ViewValue` 把所有已加载插件的 provider 传入查看器构建
+
 ## 1.2.0 — 实时诊断(已完成)
 
 应用版本 1.2,对应 `TODO.md` 第二阶段。

@@ -1,4 +1,24 @@
+using ObjectViewer.Core.Graph;
+
 namespace ObjectViewer.Core.Viewers;
+
+/// <summary>
+/// Host/plugin-supplied custom value view (TODO 2.0 §2). Providers are consulted
+/// before the built-in views in descending <see cref="Priority"/> order; a
+/// returning null means "not mine, try next". The builder never calls providers
+/// for sensitive nodes, so a renderer cannot bypass the mask boundary (NFR-023).
+/// Providers produce <see cref="ValueView"/> content — the host renders it
+/// generically (text/fields/enum rows); custom control-level UI is out of scope.
+/// </summary>
+public interface IValueViewProvider
+{
+    int Priority { get; }
+
+    string Name { get; }
+
+    /// <summary>Returns a view for the node, or null to defer to the next provider / built-in.</summary>
+    ValueView? TryCreateView(ObjectNode node);
+}
 
 /// <summary>Which specialized view a <see cref="ValueView"/> represents.</summary>
 public enum ValueViewKind

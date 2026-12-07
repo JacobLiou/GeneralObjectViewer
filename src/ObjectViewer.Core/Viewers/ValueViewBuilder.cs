@@ -21,13 +21,35 @@ public static class ValueViewBuilder
     /// <summary>Max image bytes offered for preview.</summary>
     public const int MaxImageBytes = 32 * 1024 * 1024;
 
-    /// <summary>Returns a viewer for any value node; null for structural nodes (LoadMore etc.).</summary>
-    public static ValueView? Build(ObjectNode node)
+    /// <summary>
+    /// Returns a viewer for any value node; null for structural nodes (LoadMore etc.).
+    /// Custom <paramref name="providers"/> are consulted first (priority order,
+    /// per-call exception isolation); sensitive nodes never reach providers (NFR-023).
+    /// </summary>
+    public static ValueView? Build(ObjectNode node, IReadOnlyList<IValueViewProvider>? providers = null)
     {
         ArgumentNullException.ThrowIfNull(node);
 
         if (node.Kind is ObjectNodeKind.LoadMore or ObjectNodeKind.Truncated or ObjectNodeKind.Loading)
             return null;
+
+        if (!node.IsSensitive && providers is { Count: > 0 })
+        {
+            foreach (var provider in providers
+                .OrderByDescending(p => p.Priority)
+                .ThenBy(p => p.Name, StringComparer.Ordinal))
+            {
+                try
+                {
+                    if (provider.TryCreateView(node) is { } view)
+                        return view;
+                }
+                catch
+                {
+                    // A failing provider must not break the viewer; try the next one.
+                }
+            }
+        }
 
         var title = node.Path.ToDisplayPath();
         if (node.IsSensitive)

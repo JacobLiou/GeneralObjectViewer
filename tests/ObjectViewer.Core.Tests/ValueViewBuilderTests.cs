@@ -172,4 +172,81 @@ public sealed class ValueViewBuilderTests
         Assert.Contains(view.Fields!, f => f.Name == "运行时类型" && f.Value.Contains("Order"));
         Assert.Contains(view.Fields!, f => f.Name == "稳定路径");
     }
+
+    // ---------- Custom view providers (TODO 2.0 §2) ----------
+
+    private sealed class StubProvider(int priority, Func<Core.Graph.ObjectNode, ValueView?> create) : IValueViewProvider
+    {
+        public int Priority => priority;
+        public string Name => "stub-" + priority;
+        public ValueView? TryCreateView(Core.Graph.ObjectNode node) => create(node);
+    }
+
+    private static ValueView MarkerView(string marker)
+        => new(ValueViewKind.Text, marker, "provider body", null, null, null);
+
+    [Fact]
+    public async Task Build_ProviderSuppliesView_ProviderWins()
+    {
+        await using var session = Viewer.Start("{\"a\":1}");
+        var providers = new IValueViewProvider[] { new StubProvider(50, _ => MarkerView("CUSTOM")) };
+
+        var view = ValueViewBuilder.Build(session.Root!, providers);
+
+        Assert.NotNull(view);
+        Assert.Equal("CUSTOM", view.Title);
+        Assert.Equal("provider body", view.Body);
+    }
+
+    [Fact]
+    public async Task Build_ProviderReturnsNull_FallsToNextThenBuiltIn()
+    {
+        await using var session = Viewer.Start("{\"a\":1}");
+        var providers = new IValueViewProvider[]
+        {
+            new StubProvider(200, _ => null),           // declines
+            new StubProvider(100, _ => MarkerView("P100")), // wins over built-in
+        };
+
+        var view = ValueViewBuilder.Build(session.Root!, providers);
+
+        Assert.Equal("P100", view!.Title);
+    }
+
+    [Fact]
+    public async Task Build_ThrowingProvider_IsolatedFallsToBuiltIn()
+    {
+        await using var session = Viewer.Start("{\"a\":1}");
+        var providers = new IValueViewProvider[] { new StubProvider(500, _ => throw new InvalidOperationException("boom")) };
+
+        var view = ValueViewBuilder.Build(session.Root!, providers);
+
+        Assert.Equal(ValueViewKind.Json, view!.Kind); // built-in result, provider failure isolated
+    }
+
+    [Fact]
+    public async Task Build_SensitiveNode_ProvidersAreNeverConsulted()
+    {
+        await using var session = Viewer.Start(new Credentials());
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var password = Viewer.Child(root, "Password");
+
+        var touched = false;
+        var providers = new IValueViewProvider[]
+        {
+            new StubProvider(1000, _ =>
+            {
+                touched = true;
+                return MarkerView("LEAKED");
+            }),
+        };
+
+        var view = ValueViewBuilder.Build(password, providers);
+
+        Assert.False(touched); // mask boundary: providers cannot see sensitive nodes (NFR-023)
+        Assert.NotNull(view);
+        Assert.Contains("掩码", view.Body);
+        Assert.DoesNotContain("LEAKED", view.Title + view.Body);
+    }
 }
