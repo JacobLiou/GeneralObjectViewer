@@ -24,6 +24,11 @@
         <!-- Toolbar (PRD §8.2 subset for V0.2) -->
         <Border DockPanel.Dock="Top" Background="#F3F3F3" Padding="6,4">
             <StackPanel Orientation="Horizontal">
+                <ComboBox SelectedIndex="{Binding ViewModeIndex}" MinWidth="56" Margin="0,0,10,0"
+                          VerticalContentAlignment="Center" ToolTip="树 / 图 视图切换(图视图展示已加载节点与引用关系)">
+                    <ComboBoxItem Content="树"/>
+                    <ComboBoxItem Content="图"/>
+                </ComboBox>
                 <ComboBox IsEditable="True"
                           Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                           ItemsSource="{Binding RecentSearches}"
@@ -235,6 +240,90 @@
                     </DataGridTextColumn>
                 </DataGrid.Columns>
             </DataGrid>
+
+            <!-- Graph view (TODO 1.2 §5): laid-out cards over the same grid cell -->
+            <Grid Grid.Row="0" Visibility="{Binding IsGraphView, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <DockPanel Background="#FFFAFAFA">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,4">
+                        <Button Style="{StaticResource ToolButton}" Content="重建视图" Command="{Binding RebuildGraphCommand}"/>
+                        <TextBlock Text="{Binding GraphInfoText}" VerticalAlignment="Center" Margin="10,0"
+                                   FontSize="11" Foreground="#FF888888"/>
+                        <TextBlock Text="紫虚线=引用边 · 单击选中 · 双击定位到树" VerticalAlignment="Center"
+                                   FontSize="11" Foreground="#FFAAAAAA"/>
+                    </StackPanel>
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                        <Grid Width="{Binding GraphWidth}" Height="{Binding GraphHeight}">
+                            <ItemsControl ItemsSource="{Binding GraphEdges}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Canvas/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Line X1="{Binding X1}" Y1="{Binding Y1}" X2="{Binding X2}" Y2="{Binding Y2}">
+                                            <Line.Style>
+                                                <Style TargetType="Line">
+                                                    <Setter Property="Stroke" Value="#FFB4B4B4"/>
+                                                    <Setter Property="StrokeThickness" Value="1"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsReference}" Value="True">
+                                                            <Setter Property="Stroke" Value="#FF7C3AED"/>
+                                                            <Setter Property="StrokeThickness" Value="1.4"/>
+                                                            <Setter Property="StrokeDashArray" Value="4 3"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Line.Style>
+                                        </Line>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ItemsControl ItemsSource="{Binding GraphNodes}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Canvas/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemContainerStyle>
+                                    <Style TargetType="ContentPresenter">
+                                        <Setter Property="Canvas.Left" Value="{Binding X}"/>
+                                        <Setter Property="Canvas.Top" Value="{Binding Y}"/>
+                                    </Style>
+                                </ItemsControl.ItemContainerStyle>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="{Binding Width}" Height="{Binding Height}"
+                                                Background="{Binding Fill}" BorderBrush="{Binding Stroke}"
+                                                BorderThickness="1.2" CornerRadius="5" Padding="7,4">
+                                            <Border.InputBindings>
+                                                <MouseBinding Gesture="LeftClick"
+                                                              Command="{Binding DataContext.SelectGraphNodeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                              CommandParameter="{Binding}"/>
+                                                <MouseBinding Gesture="LeftDoubleClick"
+                                                              Command="{Binding DataContext.LocateInTreeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                              CommandParameter="{Binding}"/>
+                                            </Border.InputBindings>
+                                            <Grid>
+                                                <StackPanel>
+                                                    <Grid>
+                                                        <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="SemiBold"
+                                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                                        <TextBlock Text="{Binding Glyph}" HorizontalAlignment="Right"
+                                                                   FontSize="10" Foreground="#FF888888"/>
+                                                    </Grid>
+                                                    <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#FF666666"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </ScrollViewer>
+                </DockPanel>
+            </Grid>
 
             <!-- Search results / snapshot diff (PRD FR-091, FR-112) -->
             <TabControl Grid.Row="1"

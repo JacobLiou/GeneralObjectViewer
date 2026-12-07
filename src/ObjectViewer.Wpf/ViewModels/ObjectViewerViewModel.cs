@@ -124,6 +124,37 @@ public partial class ObjectViewerViewModel : ObservableObject
     [ObservableProperty]
     private int heatMetricIndex;
 
+    // ---------- Graph view (TODO 1.2 §5) ----------
+
+    /// <summary>0 = tree, 1 = graph.</summary>
+    [ObservableProperty]
+    private int viewModeIndex;
+
+    public bool IsTreeView => ViewModeIndex == 0;
+
+    public bool IsGraphView => ViewModeIndex == 1;
+
+    partial void OnViewModeIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsTreeView));
+        OnPropertyChanged(nameof(IsGraphView));
+        if (value == 1)
+            RebuildGraph();
+    }
+
+    public ObservableCollection<GraphNodeVm> GraphNodes { get; } = [];
+
+    public ObservableCollection<GraphEdgeVm> GraphEdges { get; } = [];
+
+    [ObservableProperty]
+    private double graphWidth;
+
+    [ObservableProperty]
+    private double graphHeight;
+
+    [ObservableProperty]
+    private string? graphInfoText;
+
     [ObservableProperty]
     private string statusText = string.Empty;
 
@@ -255,6 +286,10 @@ public partial class ObjectViewerViewModel : ObservableObject
         IsEditing = false;
         WatchItems.Clear();
         DashboardCards.Clear();
+        GraphNodes.Clear();
+        GraphEdges.Clear();
+        GraphInfoText = null;
+        ViewModeIndex = 0;
         // Targets persist across roots by design: entries resolve as Invalid
         // against the new session until their paths match again (FR-074).
         _watchService = new WatchService(newSession);
@@ -551,6 +586,8 @@ public partial class ObjectViewerViewModel : ObservableObject
 
         await ApplyRefreshAsync(target);
         RecomputeHeat();
+        if (IsGraphView)
+            RebuildGraph();
         StatusText = $"刷新完成: {result.RefreshedCount} 个节点,{result.ChangedCount} 个变化,{result.InvalidatedCount} 个已失效重载";
     }
 
@@ -648,6 +685,53 @@ public partial class ObjectViewerViewModel : ObservableObject
         var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
         brush.Freeze();
         return brush;
+    }
+
+    /// <summary>Lays out the loaded graph into cards and edges (budget-capped).</summary>
+    [RelayCommand]
+    private void RebuildGraph()
+    {
+        GraphNodes.Clear();
+        GraphEdges.Clear();
+        if (_rootVm is null)
+        {
+            GraphInfoText = null;
+            return;
+        }
+
+        var result = ObjectGraphLayout.Layout(_rootVm.Node);
+        foreach (var node in result.Nodes)
+            GraphNodes.Add(node);
+        foreach (var edge in result.Edges)
+            GraphEdges.Add(edge);
+
+        GraphWidth = result.Width;
+        GraphHeight = result.Height;
+        var referenceEdges = result.Edges.Count(e => e.IsReference);
+        GraphInfoText = $"{result.Placed} 节点 · {referenceEdges} 引用边"
+            + (result.TotalLoaded > result.Placed ? $" · 已截断(已加载共 {result.TotalLoaded} 节点)" : string.Empty);
+    }
+
+    /// <summary>Single click: select the node's tree row without leaving graph view.</summary>
+    [RelayCommand]
+    private async Task SelectGraphNodeAsync(GraphNodeVm? item)
+    {
+        if (item is null)
+            return;
+
+        if (await NavigateToAsync(item.Node.Path))
+            StatusText = $"已选中: {item.Title}(双击卡片切回树视图)";
+    }
+
+    /// <summary>Double click: reveal the node in the tree and switch back to tree view.</summary>
+    [RelayCommand]
+    private async Task LocateInTreeAsync(GraphNodeVm? item)
+    {
+        if (item is null)
+            return;
+
+        if (await NavigateToAsync(item.Node.Path))
+            ViewModeIndex = 0;
     }
 
     // ---------- Edit (PRD FR-122: input → convert → write → re-read → feedback) ----------
