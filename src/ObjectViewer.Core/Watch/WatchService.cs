@@ -50,6 +50,7 @@ public sealed class WatchService(InspectionSession session)
     /// <summary>Max samples kept per target in <see cref="GetHistory"/>; oldest drop first.</summary>
     public const int HistoryCapacity = 200;
 
+    private readonly object _gate = new();
     private readonly Dictionary<string, string> _lastValues = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _changeCounts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _lastChangedUtc = new(StringComparer.Ordinal);
@@ -63,49 +64,52 @@ public sealed class WatchService(InspectionSession session)
     {
         ArgumentNullException.ThrowIfNull(targets);
 
-        var entries = new List<WatchEntry>(targets.Count);
-        foreach (var target in targets)
+        lock (_gate)
         {
-            if (!ObjectPathResolver.TryParseStablePath(target.StablePath, out var path))
+            var entries = new List<WatchEntry>(targets.Count);
+            foreach (var target in targets)
             {
-                entries.Add(Invalid(target, "稳定路径格式无法解析"));
-                continue;
+                if (!ObjectPathResolver.TryParseStablePath(target.StablePath, out var path))
+                {
+                    entries.Add(Invalid(target, "稳定路径格式无法解析"));
+                    continue;
+                }
+
+                var resolution = ObjectPathResolver.Resolve(session, path);
+                if (resolution.Status == ObjectPathResolutionStatus.Invalid)
+                {
+                    entries.Add(Invalid(target, resolution.InvalidReason ?? "路径已失效"));
+                    continue;
+                }
+
+                var value = resolution.FormattedValue ?? "null";
+                var changed = _lastValues.TryGetValue(target.StablePath, out var last)
+                    && !string.Equals(last, value, StringComparison.Ordinal);
+                _lastValues[target.StablePath] = value;
+
+                var now = DateTimeOffset.UtcNow;
+                if (changed)
+                {
+                    _changeCounts[target.StablePath] = _changeCounts.TryGetValue(target.StablePath, out var count) ? count + 1 : 1;
+                    _lastChangedUtc[target.StablePath] = now;
+                }
+                RecordSample(target.StablePath, new WatchSample(now, value));
+
+                entries.Add(new WatchEntry(
+                    target.StablePath,
+                    target.DisplayPath,
+                    target.Name,
+                    resolution.TypeName ?? string.Empty,
+                    value,
+                    resolution.IsSensitive,
+                    changed ? WatchStatus.Changed : WatchStatus.Stable,
+                    InvalidReason: null,
+                    ChangeCount: _changeCounts.TryGetValue(target.StablePath, out var changes) ? changes : 0,
+                    LastChangedUtc: _lastChangedUtc.TryGetValue(target.StablePath, out var at) ? at : null));
             }
 
-            var resolution = ObjectPathResolver.Resolve(session, path);
-            if (resolution.Status == ObjectPathResolutionStatus.Invalid)
-            {
-                entries.Add(Invalid(target, resolution.InvalidReason ?? "路径已失效"));
-                continue;
-            }
-
-            var value = resolution.FormattedValue ?? "null";
-            var changed = _lastValues.TryGetValue(target.StablePath, out var last)
-                && !string.Equals(last, value, StringComparison.Ordinal);
-            _lastValues[target.StablePath] = value;
-
-            var now = DateTimeOffset.UtcNow;
-            if (changed)
-            {
-                _changeCounts[target.StablePath] = _changeCounts.TryGetValue(target.StablePath, out var count) ? count + 1 : 1;
-                _lastChangedUtc[target.StablePath] = now;
-            }
-            RecordSample(target.StablePath, new WatchSample(now, value));
-
-            entries.Add(new WatchEntry(
-                target.StablePath,
-                target.DisplayPath,
-                target.Name,
-                resolution.TypeName ?? string.Empty,
-                value,
-                resolution.IsSensitive,
-                changed ? WatchStatus.Changed : WatchStatus.Stable,
-                InvalidReason: null,
-                ChangeCount: _changeCounts.TryGetValue(target.StablePath, out var changes) ? changes : 0,
-                LastChangedUtc: _lastChangedUtc.TryGetValue(target.StablePath, out var at) ? at : null));
+            return entries;
         }
-
-        return entries;
     }
 
     /// <summary>
@@ -113,7 +117,12 @@ public sealed class WatchService(InspectionSession session)
     /// (max <see cref="HistoryCapacity"/>). Feeds trend views; masked text only.
     /// </summary>
     public IReadOnlyList<WatchSample> GetHistory(string stablePath)
-        => _history.TryGetValue(stablePath, out var samples) ? samples.ToArray() : [];
+    {
+        lock (_gate)
+        {
+            return _history.TryGetValue(stablePath, out var samples) ? samples.ToArray() : [];
+        }
+    }
 
     private void RecordSample(string stablePath, WatchSample sample)
     {

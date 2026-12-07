@@ -12,6 +12,14 @@
 - `WatchService.GetHistory(stablePath)`:每目标最近 200 个带时间戳样本(仅掩码文本),为 Dashboard 趋势图打底
 - Watch 配置持久化:`Core.Watch.WatchListJson`(.ovwatch,仅路径,天然脱敏),面板"保存配置 / 加载配置"
 
+### Dashboard 卡片
+
+- 底部新增 Dashboard 标签页:每个 Watch 目标自动对应一张卡片(同一数据源,不另起列表);卡片 ✕ 即移除 Watch 目标
+- 卡片内容:名称、大字当前值、类型、状态、累计变化次数与上次变化时间;Invalid 卡片显示失效原因
+- 数值目标自动渲染迷你趋势线(`Polyline` + `WatchService.GetHistory`,归一化 0..100 画布);非数值/掩码目标不显示
+- 状态联动配色:Changed 绿框绿值、Invalid 红框红值;自动刷新开关/间隔与 Watch 面板共用
+- 并发安全:`WatchService` 内部锁;VM 以 `SemaphoreSlim` 串行化手动与定时刷新,定时 tick 遇忙跳过
+
 ## 1.1.0 — 编辑体验完善与诊断基础 (2026-12-07)
 
 应用版本 1.1(与 `doc/PRD-SDK.md` 的 SDK 里程碑编号相互独立)。对应 `TODO.md` 第一阶段。

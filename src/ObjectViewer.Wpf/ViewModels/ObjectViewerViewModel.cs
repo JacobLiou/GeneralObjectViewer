@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -21,6 +22,73 @@ public sealed record SnapshotRecord(string DisplayName, DateTimeOffset CreatedAt
 public sealed record SearchResultItem(string DisplayPath, string Name, string TypeText, string ValueText, ObjectPath Path);
 
 public sealed record DiffResultItem(string State, string DisplayPath, string Detail, string StablePath);
+
+/// <summary>
+/// Presentation model for one dashboard card: a watch entry plus a mini numeric
+/// trend built from <see cref="WatchService.GetHistory"/> samples. Points live in
+/// a normalized 0..100 canvas and the Polyline stretches them to the card.
+/// </summary>
+public sealed record DashboardCard(
+    string StablePath,
+    string Name,
+    string DisplayPath,
+    string TypeName,
+    string? Value,
+    bool IsSensitive,
+    WatchStatus Status,
+    string? InvalidReason,
+    int ChangeCount,
+    string? LastChangedText,
+    PointCollection? TrendPoints)
+{
+    public bool HasTrend => TrendPoints is { Count: > 1 };
+
+    public string ChangeSummary => ChangeCount > 0
+        ? $"×{ChangeCount} 次变化 · 上次 {LastChangedText}"
+        : "暂无变化";
+
+    public static DashboardCard Create(WatchEntry entry, IReadOnlyList<WatchSample> history)
+        => new(
+            entry.StablePath,
+            entry.Name,
+            entry.DisplayPath,
+            entry.TypeName,
+            entry.Value,
+            entry.IsSensitive,
+            entry.Status,
+            entry.InvalidReason,
+            entry.ChangeCount,
+            entry.LastChangedUtc?.ToLocalTime().ToString("HH:mm:ss"),
+            BuildTrendPoints(history));
+
+    private static PointCollection? BuildTrendPoints(IReadOnlyList<WatchSample> history)
+    {
+        if (history.Count < 2)
+            return null;
+
+        var values = new List<double>(history.Count);
+        foreach (var sample in history)
+        {
+            if (!TryParseNumber(sample.Value, out var number))
+                return null; // non-numeric samples (strings, enums, masks) → no trend
+            values.Add(number);
+        }
+
+        var min = values.Min();
+        var range = values.Max() - min;
+        var points = new PointCollection(values.Count);
+        for (var i = 0; i < values.Count; i++)
+        {
+            var y = range == 0 ? 50 : (1 - (values[i] - min) / range) * 100;
+            points.Add(new Point(i * 100.0 / (values.Count - 1), y));
+        }
+        return points;
+    }
+
+    private static bool TryParseNumber(string text, out double value)
+        => double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+            || double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out value);
+}
 
 /// <summary>
 /// Viewer-level view model: owns the current inspection session, the flattened
@@ -124,7 +192,9 @@ public partial class ObjectViewerViewModel : ObservableObject
     private List<WatchTarget> _watchTargets = [];
     private WatchService? _watchService;
     private readonly DispatcherTimer _watchTimer;
-    private bool _watchRefreshInFlight;
+
+    /// <summary>Serializes tree/watch refreshes so a timer tick never overlaps a manual refresh.</summary>
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
 
     /// <summary>Periodically re-evaluates watch targets while enabled.</summary>
     [ObservableProperty]
@@ -142,6 +212,9 @@ public partial class ObjectViewerViewModel : ObservableObject
     private string? watchLastRefreshText;
 
     public ObservableCollection<WatchEntry> WatchItems { get; } = [];
+
+    /// <summary>Card view of the watch list (Dashboard tab); rebuilt on every watch refresh.</summary>
+    public ObservableCollection<DashboardCard> DashboardCards { get; } = [];
 
     public InspectionSession? Session => _session;
 
@@ -172,6 +245,7 @@ public partial class ObjectViewerViewModel : ObservableObject
         EditChoices = null;
         IsEditing = false;
         WatchItems.Clear();
+        DashboardCards.Clear();
         // Targets persist across roots by design: entries resolve as Invalid
         // against the new session until their paths match again (FR-074).
         _watchService = new WatchService(newSession);
@@ -430,6 +504,19 @@ public partial class ObjectViewerViewModel : ObservableObject
 
     private async Task RefreshCoreAsync(RefreshScope scope)
     {
+        await _refreshGate.WaitAsync();
+        try
+        {
+            await RefreshTreeCoreAsync(scope);
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    private async Task RefreshTreeCoreAsync(RefreshScope scope)
+    {
         var session = _session;
         var rootVm = _rootVm;
         if (session is null || rootVm is null)
@@ -686,19 +773,29 @@ public partial class ObjectViewerViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task RemoveFromWatchAsync(WatchEntry? entry)
+    private async Task RemoveFromWatchAsync(string? stablePath)
     {
-        if (entry is null)
+        if (string.IsNullOrEmpty(stablePath))
             return;
 
-        _watchTargets.RemoveAll(t => string.Equals(t.StablePath, entry.StablePath, StringComparison.Ordinal));
+        _watchTargets.RemoveAll(t => string.Equals(t.StablePath, stablePath, StringComparison.Ordinal));
         await RefreshWatchAsync();
     }
 
     /// <summary>Resolves every watch target against the live graph; getters run off the UI thread.</summary>
     [RelayCommand]
     public async Task RefreshWatchAsync()
-        => await RefreshWatchCoreAsync(revealTab: true);
+    {
+        await _refreshGate.WaitAsync();
+        try
+        {
+            await RefreshWatchCoreAsync(revealTab: true);
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
 
     /// <param name="revealTab">Manual refreshes reveal the Watch tab; timer ticks must not steal it.</param>
     private async Task RefreshWatchCoreAsync(bool revealTab)
@@ -711,6 +808,7 @@ public partial class ObjectViewerViewModel : ObservableObject
         if (_watchTargets.Count == 0)
         {
             WatchItems.Clear();
+            DashboardCards.Clear();
             UpdateBottomState();
             return;
         }
@@ -730,8 +828,12 @@ public partial class ObjectViewerViewModel : ObservableObject
             return;
 
         WatchItems.Clear();
+        DashboardCards.Clear();
         foreach (var entry in entries)
+        {
             WatchItems.Add(entry);
+            DashboardCards.Add(DashboardCard.Create(entry, service.GetHistory(entry.StablePath)));
+        }
 
         var changed = entries.Count(e => e.Status == WatchStatus.Changed);
         var invalid = entries.Count(e => e.Status == WatchStatus.Invalid);
@@ -762,14 +864,13 @@ public partial class ObjectViewerViewModel : ObservableObject
 
     private async void OnWatchTimerTick(object? sender, EventArgs e)
     {
-        if (_watchRefreshInFlight)
-            return;
+        if (!await _refreshGate.WaitAsync(0))
+            return; // a manual refresh is in flight; skip this tick
 
-        _watchRefreshInFlight = true;
         try
         {
             if (WatchAutoRefreshTree && _rootVm is not null && _session is { IsDisposed: false })
-                await RefreshCoreAsync(RefreshScope.LoadedTree);
+                await RefreshTreeCoreAsync(RefreshScope.LoadedTree);
             await RefreshWatchCoreAsync(revealTab: false);
         }
         catch (Exception ex)
@@ -778,7 +879,7 @@ public partial class ObjectViewerViewModel : ObservableObject
         }
         finally
         {
-            _watchRefreshInFlight = false;
+            _refreshGate.Release();
         }
     }
 

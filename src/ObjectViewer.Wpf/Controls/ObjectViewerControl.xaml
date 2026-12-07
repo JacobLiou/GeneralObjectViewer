@@ -395,12 +395,128 @@
                                         </StackPanel>
                                         <Button Grid.Column="3" Content="✕" FontSize="10" Padding="4,1" Margin="6,0,0,0"
                                                 Command="{Binding DataContext.RemoveFromWatchCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
-                                                CommandParameter="{Binding}"
+                                                CommandParameter="{Binding StablePath}"
                                                 ToolTip="从 Watch 中移除"/>
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Dashboard">
+                    <DockPanel>
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="4,2">
+                            <CheckBox Content="自动刷新" IsChecked="{Binding WatchAutoRefresh}" VerticalContentAlignment="Center"
+                                      Margin="4,0,0,0" ToolTip="按所选间隔自动刷新卡片(与 Watch 面板共用)"/>
+                            <ComboBox SelectedIndex="{Binding WatchRefreshIntervalIndex}" MinWidth="52" Margin="4,0,0,0"
+                                      IsEnabled="{Binding WatchAutoRefresh}">
+                                <ComboBoxItem Content="1s"/>
+                                <ComboBoxItem Content="2s"/>
+                                <ComboBoxItem Content="5s"/>
+                            </ComboBox>
+                            <TextBlock Text="{Binding WatchLastRefreshText}" FontSize="11" Foreground="#FF999999"
+                                       VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <TextBlock Text="每个 Watch 目标对应一张卡片;在树上右键 Add to Watch 添加" FontSize="11"
+                                       Foreground="#FF999999" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        </StackPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding DashboardCards}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="230" MinHeight="112" Margin="6" Padding="10,8" CornerRadius="4"
+                                                Background="White" BorderBrush="#FFDDDDDD" BorderThickness="1" SnapsToDevicePixels="True">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Status}" Value="Changed">
+                                                            <Setter Property="BorderBrush" Value="#FF107C10"/>
+                                                            <Setter Property="Background" Value="#FFF4FBF4"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Status}" Value="Invalid">
+                                                            <Setter Property="BorderBrush" Value="#FFC42B1C"/>
+                                                            <Setter Property="Background" Value="#FFFDF3F2"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel>
+                                                <Grid>
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12"
+                                                               ToolTip="{Binding DisplayPath}" TextTrimming="CharacterEllipsis"/>
+                                                    <Button Content="✕" FontSize="10" Padding="4,0" HorizontalAlignment="Right"
+                                                            BorderThickness="0" Background="Transparent" Cursor="Hand"
+                                                            Command="{Binding DataContext.RemoveFromWatchCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
+                                                            CommandParameter="{Binding StablePath}"
+                                                            ToolTip="移除该 Watch 目标"/>
+                                                </Grid>
+                                                <TextBlock Text="{Binding Value, TargetNullValue='—'}" FontSize="20" Margin="0,3,0,0"
+                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#FF222222"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Status}" Value="Changed">
+                                                                    <Setter Property="Foreground" Value="#FF107C10"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Status}" Value="Invalid">
+                                                                    <Setter Property="Foreground" Value="#FFC42B1C"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsSensitive}" Value="True">
+                                                                    <Setter Property="FontStyle" Value="Italic"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <Grid Height="28" Margin="0,4,0,0">
+                                                    <Polyline Points="{Binding TrendPoints}" Stretch="Fill"
+                                                              Stroke="#FF107C10" StrokeThickness="1.5"
+                                                              Visibility="{Binding HasTrend, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                                    <TextBlock Text="{Binding InvalidReason}" FontSize="10" Foreground="#FFC42B1C"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               TextTrimming="CharacterEllipsis">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="Invalid">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                    <TextBlock Text="{Binding TypeName}" FontSize="11" Foreground="#FF888888"/>
+                                                    <TextBlock Text="{Binding Status}" FontSize="11" Margin="8,0,0,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="#FF909090"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="Changed">
+                                                                        <Setter Property="Foreground" Value="#FF107C10"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Status}" Value="Invalid">
+                                                                        <Setter Property="Foreground" Value="#FFC42B1C"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding ChangeSummary}" FontSize="10" Foreground="#FF999999" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </DockPanel>
                 </TabItem>
             </TabControl>
