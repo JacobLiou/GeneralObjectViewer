@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using ObjectViewer.Core.Graph;
 using ObjectViewer.Wpf.ViewModels;
@@ -69,7 +70,9 @@ public partial class ObjectViewerControl : UserControl
 
     private void OnGridMouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (ViewModel.SelectedRow is not { } row)
+        if (FindAncestor<DataGridCell>(e.OriginalSource as DependencyObject) is not { } cell
+            || cell.Column?.DisplayIndex != 1
+            || cell.DataContext is not ObjectViewer.Wpf.Collections.VisibleObjectNode row)
             return;
 
         if (row.Node.CanEdit)
@@ -83,9 +86,26 @@ public partial class ObjectViewerControl : UserControl
                 () => ViewModel.BeginEditCommand.Execute(row), // editable row: open the inline editor
                 DispatcherPriority.Background);
         }
-        else
-            _ = ViewModel.ToggleAsync(row);           // otherwise keep expand/collapse
         e.Handled = true;
+    }
+
+    private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ViewModel.IsEditing)
+            ViewModel.CancelEditCommand.Execute(null);
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? element)
+        where T : DependencyObject
+    {
+        while (element is not null)
+        {
+            if (element is T match)
+                return match;
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return null;
     }
 
     // ---------- Inline edit popup (方案A) ----------

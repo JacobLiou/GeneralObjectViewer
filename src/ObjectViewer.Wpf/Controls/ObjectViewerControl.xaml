@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:local="clr-namespace:ObjectViewer.Wpf.Collections"
              mc:Ignorable="d"
+             PreviewMouseDown="OnPreviewMouseDown"
              d:DesignHeight="560" d:DesignWidth="900">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
@@ -77,16 +78,6 @@
                       SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
                       KeyDown="OnGridKeyDown"
                       MouseDoubleClick="OnGridMouseDoubleClick">
-                <DataGrid.ContextMenu>
-                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                        <MenuItem Header="Edit Value" Command="{Binding BeginEditCommand}" CommandParameter="{Binding SelectedRow}"
-                                  IsEnabled="{Binding SelectedRow.Node.CanEdit, FallbackValue=False, TargetNullValue=False}"/>
-                        <Separator/>
-                        <MenuItem Header="Copy Value" Command="{Binding CopyValueCommand}" CommandParameter="{Binding SelectedRow}"/>
-                        <MenuItem Header="Copy Display Path" Command="{Binding CopyDisplayPathCommand}" CommandParameter="{Binding SelectedRow}"/>
-                        <MenuItem Header="Copy Stable Path" Command="{Binding CopyStablePathCommand}" CommandParameter="{Binding SelectedRow}"/>
-                    </ContextMenu>
-                </DataGrid.ContextMenu>
                 <DataGrid.RowStyle>
                     <Style TargetType="DataGridRow">
                         <Style.Triggers>
@@ -134,28 +125,51 @@
                     <DataGridTemplateColumn Header="Value" Width="3*">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type local:VisibleObjectNode}">
-                                <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding Node.ValueText}"
-                                           ToolTip="{Binding Node.ToolTip}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                                            <Setter Property="Foreground" Value="#FF333333"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Node.IsMasked}" Value="True">
-                                                    <Setter Property="FontStyle" Value="Italic"/>
-                                                    <Setter Property="Foreground" Value="#FF888888"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Node.HasError}" Value="True">
-                                                    <Setter Property="Foreground" Value="#FFB04040"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <!-- Editable affordance: double-click / F2 opens the inline editor (FR-122) -->
-                                <TextBlock Text="✎" FontSize="10" Foreground="#FF0066CC" Margin="5,0,0,0"
-                                           VerticalAlignment="Center" ToolTip="可编辑 (F2 / 双击)"
-                                           Visibility="{Binding Node.CanEdit, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <StackPanel Orientation="Horizontal"
+                                            ContextMenuService.IsEnabled="{Binding Node.CanEdit}">
+                                    <StackPanel.Tag>
+                                        <Binding Path="DataContext"
+                                                 RelativeSource="{RelativeSource AncestorType=DataGrid}"/>
+                                    </StackPanel.Tag>
+                                    <StackPanel.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Edit Value"
+                                                      Command="{Binding PlacementTarget.Tag.BeginEditCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      IsEnabled="{Binding PlacementTarget.DataContext.Node.CanEdit, RelativeSource={RelativeSource AncestorType=ContextMenu}, FallbackValue=False, TargetNullValue=False}"/>
+                                            <Separator/>
+                                            <MenuItem Header="Copy Value"
+                                                      Command="{Binding PlacementTarget.Tag.CopyValueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <MenuItem Header="Copy Display Path"
+                                                      Command="{Binding PlacementTarget.Tag.CopyDisplayPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <MenuItem Header="Copy Stable Path"
+                                                      Command="{Binding PlacementTarget.Tag.CopyStablePathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        </ContextMenu>
+                                    </StackPanel.ContextMenu>
+                                    <TextBlock Text="{Binding Node.ValueText}"
+                                               ToolTip="{Binding Node.ToolTip}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                                <Setter Property="Foreground" Value="#FF333333"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Node.IsMasked}" Value="True">
+                                                        <Setter Property="FontStyle" Value="Italic"/>
+                                                        <Setter Property="Foreground" Value="#FF888888"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Node.HasError}" Value="True">
+                                                        <Setter Property="Foreground" Value="#FFB04040"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <!-- Editable affordance: double-click / F2 opens the inline editor (FR-122) -->
+                                    <TextBlock Text="✎" FontSize="10" Foreground="#FF0066CC" Margin="5,0,0,0"
+                                               VerticalAlignment="Center" ToolTip="可编辑 (F2 / 双击)"
+                                               Visibility="{Binding Node.CanEdit, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 </StackPanel>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -237,7 +251,7 @@
                  clicking outside acts as cancel; failures keep the editor open with a red hint. -->
             <Popup x:Name="EditPopup"
                    AllowsTransparency="True"
-                   StaysOpen="False"
+                   StaysOpen="True"
                    Placement="RelativePoint"
                    PlacementTarget="{Binding ElementName=PartGrid}"
                    IsOpen="{Binding IsEditing, Mode=TwoWay}"
