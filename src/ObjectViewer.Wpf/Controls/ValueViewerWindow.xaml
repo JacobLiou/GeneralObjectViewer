@@ -1,0 +1,91 @@
+<Window x:Class="ObjectViewer.Wpf.Controls.ValueViewerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding Title}"
+        Width="780" Height="520" MinWidth="420" MinHeight="260"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResize"
+        ShowInTaskbar="False">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </Window.Resources>
+    <DockPanel Margin="10">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Border Background="#FF3B82F6" CornerRadius="3" Padding="8,2" VerticalAlignment="Center">
+                <TextBlock Text="{Binding KindLabel}" Foreground="White" FontSize="11"/>
+            </Border>
+            <TextBlock Text="{Binding Title}" Margin="10,0,0,0" FontWeight="SemiBold" FontSize="13"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Fields view (exception / task / token / generic metadata) -->
+            <ScrollViewer Grid.Row="0" MaxHeight="240" VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding ShowsFields, Converter={StaticResource BoolToVis}}">
+                <ItemsControl ItemsSource="{Binding Fields}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Name}" Foreground="#FF888888"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Enum member list -->
+            <ListBox Grid.Row="0" ItemsSource="{Binding EnumMembers}" MaxHeight="240"
+                     HorizontalContentAlignment="Stretch" BorderThickness="0"
+                     Visibility="{Binding ShowsEnumMembers, Converter={StaticResource BoolToVis}}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="20"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="●" Foreground="#FF107C10"
+                                       Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVis}}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Name}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                <Setter Property="Foreground" Value="#FF107C10"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Grid.Column="2" Text="{Binding Value}" Foreground="#FF888888" Margin="16,0,0,0"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- Preformatted body (text / json / xml / hex dump / stack trace) -->
+            <TextBox Grid.Row="1" Text="{Binding Body}" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                     AcceptsReturn="True" TextWrapping="NoWrap" Margin="0,8,0,0" BorderThickness="1"
+                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                     Visibility="{Binding ShowsBody, Converter={StaticResource BoolToVis}}"/>
+
+            <!-- Image preview (bytes decoded in code-behind) -->
+            <ScrollViewer Grid.Row="1" Margin="0,8,0,0"
+                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding ShowsImage, Converter={StaticResource BoolToVis}}">
+                <Image x:Name="PartImage" Stretch="None"/>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

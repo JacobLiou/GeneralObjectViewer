@@ -12,6 +12,7 @@ using ObjectViewer.Core.Paths;
 using ObjectViewer.Core.Reporting;
 using ObjectViewer.Core.Search;
 using ObjectViewer.Core.Snapshots;
+using ObjectViewer.Core.Viewers;
 using ObjectViewer.Core.Watch;
 using ObjectViewer.Wpf.Collections;
 
@@ -881,6 +882,28 @@ public partial class ObjectViewerViewModel : ObservableObject
         {
             _refreshGate.Release();
         }
+    }
+
+    /// <summary>Opens the specialized value viewer (json/xml/hex/image/enum/exception/task) for a node.</summary>
+    [RelayCommand]
+    private void ViewValue(VisibleObjectNode? row)
+    {
+        var node = row?.Node.Node;
+        if (node is null)
+            return;
+
+        var view = ValueViewBuilder.Build(node);
+        if (view is null)
+        {
+            StatusText = "该节点没有可查看的值";
+            return;
+        }
+
+        var window = new Controls.ValueViewerWindow(view)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow,
+        };
+        window.Show(); // non-modal: several viewers can stay open side by side
     }
 
     /// <summary>Persists the watch target list to an .ovwatch file (paths only, no values).</summary>

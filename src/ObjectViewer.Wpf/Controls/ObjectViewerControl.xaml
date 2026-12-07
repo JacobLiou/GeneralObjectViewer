@@ -163,6 +163,10 @@
                                             <MenuItem Header="Add to Watch"
                                                       Command="{Binding PlacementTarget.Tag.AddToWatchCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                       CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <MenuItem Header="查看值…"
+                                                      Command="{Binding PlacementTarget.Tag.ViewValueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      ToolTip="按类型选择专用视图:JSON / XML / Hex / 图片 / 枚举 / 异常 / Task"/>
                                             <Separator/>
                                             <MenuItem Header="Copy Value"
                                                       Command="{Binding PlacementTarget.Tag.CopyValueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"

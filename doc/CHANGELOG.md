@@ -20,6 +20,12 @@
 - 状态联动配色:Changed 绿框绿值、Invalid 红框红值;自动刷新开关/间隔与 Watch 面板共用
 - 并发安全:`WatchService` 内部锁;VM 以 `SemaphoreSlim` 串行化手动与定时刷新,定时 tick 遇忙跳过
 
+### 专用值查看器
+
+- `Core.Viewers.ValueViewBuilder` + `ValueView`:查看器内容全部在 Core 内生成,敏感节点只返回掩码提示,原始值不出 Core 边界 (NFR-023)
+- 支持视图:JSON 格式化 / XML 格式化 / Hex dump(偏移+十六进制+ASCII,64KB 截断)/ 图片预览(PNG/JPEG/GIF/BMP/ICO/WebP 魔数嗅探)/ 枚举成员(当前值高亮)/ Exception(元数据字段+堆栈)/ Task 状态 / CancellationToken 状态 / 通用元数据回退(含运行时类型、稳定路径、错误)
+- WPF:`ValueViewerWindow` 非模态窗口(可并排开多个),值单元格右键"查看值…"进入
+
 ## 1.1.0 — 编辑体验完善与诊断基础 (2026-12-07)
 
 应用版本 1.1(与 `doc/PRD-SDK.md` 的 SDK 里程碑编号相互独立)。对应 `TODO.md` 第一阶段。
