@@ -219,4 +219,134 @@ public sealed class WatchServiceTests
         Assert.Null(WatchListJson.Deserialize("   "));
         Assert.Empty(WatchListJson.Deserialize("[{\"StablePath\":\"\"}]")!);
     }
+
+    [Fact]
+    public void WatchListJson_RoundTrip_PreservesThreshold()
+    {
+        var targets = new[]
+        {
+            new WatchTarget("$.Items[0].Quantity", "Items[0].Quantity", "Quantity", Threshold: 100, AlertBelow: true),
+        };
+
+        var restored = WatchListJson.Deserialize(WatchListJson.Serialize(targets));
+
+        Assert.NotNull(restored);
+        var target = Assert.Single(restored);
+        Assert.Equal(100, target.Threshold);
+        Assert.True(target.AlertBelow);
+    }
+
+    [Fact]
+    public async Task Refresh_ThresholdAbove_AlertsOnlyWhenExceeded()
+    {
+        var order = NewOrder();
+        await using var session = Viewer.Start(order);
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var items = Viewer.Child(root, "Items");
+        await Viewer.Expand(session, items);
+        var item0 = Viewer.Item(items, 0);
+        await Viewer.Expand(session, item0);
+        var quantity = Viewer.Child(item0, "Quantity");
+
+        var target = TargetOf(quantity) with { Threshold = 100 };
+        var service = new WatchService(session);
+
+        var first = service.Refresh([target]);
+        Assert.False(first[0].IsAlert);
+        Assert.Equal(">100", first[0].ThresholdSpec);
+
+        order.Items[0].Quantity = 250;
+        var second = service.Refresh([target]);
+        Assert.True(second[0].IsAlert);
+        Assert.Contains("250", second[0].AlertText!);
+        Assert.Contains("> 阈值 100", second[0].AlertText!);
+    }
+
+    [Fact]
+    public async Task Refresh_ThresholdBelow_AlertsOnlyWhenDropped()
+    {
+        var order = NewOrder();
+        await using var session = Viewer.Start(order);
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var items = Viewer.Child(root, "Items");
+        await Viewer.Expand(session, items);
+        var item0 = Viewer.Item(items, 0);
+        await Viewer.Expand(session, item0);
+        var quantity = Viewer.Child(item0, "Quantity");
+
+        var target = TargetOf(quantity) with { Threshold = 0, AlertBelow = true };
+        var service = new WatchService(session);
+
+        var first = service.Refresh([target]);
+        Assert.False(first[0].IsAlert);
+        Assert.Equal("<0", first[0].ThresholdSpec);
+
+        order.Items[0].Quantity = -5;
+        var second = service.Refresh([target]);
+        Assert.True(second[0].IsAlert);
+        Assert.Contains("< 阈值 0", second[0].AlertText!);
+    }
+
+    [Fact]
+    public async Task Refresh_Threshold_NonNumericOrMasked_NeverAlerts()
+    {
+        var order = NewOrder();
+        await using var session = Viewer.Start(order);
+        var root = session.Root!;
+        await Viewer.Expand(session, root);
+        var customer = Viewer.Child(root, "Customer");
+        await Viewer.Expand(session, customer);
+        var name = Viewer.Child(customer, "Name");
+
+        await using var credentials = Viewer.Start(new Credentials());
+        var credRoot = credentials.Root!;
+        await Viewer.Expand(credentials, credRoot);
+        var password = Viewer.Child(credRoot, "Password");
+
+        var service = new WatchService(session);
+        var credService = new WatchService(credentials);
+
+        var text = service.Refresh([TargetOf(name) with { Threshold = 1 }]);
+        Assert.False(text[0].IsAlert); // "ACME" is not numeric
+
+        var masked = credService.Refresh([TargetOf(password) with { Threshold = 1 }]);
+        Assert.False(masked[0].IsAlert); // mask text never parses → masked targets can't alert
+    }
+
+    [Fact]
+    public async Task Refresh_InvalidTarget_KeepsSpecButNeverAlerts()
+    {
+        await using var session = Viewer.Start(new Order());
+        var target = new WatchTarget("not-a-path", "X", "X", Threshold: 5);
+        var service = new WatchService(session);
+
+        var entries = service.Refresh([target]);
+
+        Assert.Equal(WatchStatus.Invalid, entries[0].Status);
+        Assert.Equal(">5", entries[0].ThresholdSpec);
+        Assert.False(entries[0].IsAlert);
+    }
+
+    [Theory]
+    [InlineData(">100", 100.0, false)]
+    [InlineData("<50", 50.0, true)]
+    [InlineData("10", 10.0, false)]
+    [InlineData("  >  2.5 ", 2.5, false)]
+    [InlineData("", null, false)]
+    [InlineData(null, null, false)]
+    public void TryParseThresholdSpec_ParsesDirectionAndValue(string? spec, double? expected, bool below)
+    {
+        Assert.True(WatchService.TryParseThresholdSpec(spec, out var threshold, out var alertBelow));
+        Assert.Equal(expected, threshold);
+        Assert.Equal(below, alertBelow);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData(">")]
+    [InlineData(">1x")]
+    public void TryParseThresholdSpec_RejectsBadInput(string? spec)
+        => Assert.False(WatchService.TryParseThresholdSpec(spec, out _, out _));
 }

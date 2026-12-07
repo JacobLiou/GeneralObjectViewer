@@ -40,7 +40,9 @@ public sealed record DashboardCard(
     string? InvalidReason,
     int ChangeCount,
     string? LastChangedText,
-    PointCollection? TrendPoints)
+    PointCollection? TrendPoints,
+    bool IsAlert,
+    string? AlertText)
 {
     public bool HasTrend => TrendPoints is { Count: > 1 };
 
@@ -60,7 +62,9 @@ public sealed record DashboardCard(
             entry.InvalidReason,
             entry.ChangeCount,
             entry.LastChangedUtc?.ToLocalTime().ToString("HH:mm:ss"),
-            BuildTrendPoints(history));
+            BuildTrendPoints(history),
+            entry.IsAlert,
+            entry.AlertText);
 
     private static PointCollection? BuildTrendPoints(IReadOnlyList<WatchSample> history)
     {
@@ -944,6 +948,28 @@ public partial class ObjectViewerViewModel : ObservableObject
         await RefreshWatchAsync();
     }
 
+    /// <summary>
+    /// Applies a threshold spec ("&gt;100" / "&lt;50" / empty=off) to a watch
+    /// target and re-evaluates. Returns false on unparsable input so the
+    /// caller can revert the editor text.
+    /// </summary>
+    internal async Task<bool> SetWatchThresholdAsync(string stablePath, string? spec)
+    {
+        if (!WatchService.TryParseThresholdSpec(spec, out var threshold, out var alertBelow))
+        {
+            StatusText = $"无效阈值 \"{spec}\"(示例: >100 或 <50;留空取消告警)";
+            return false;
+        }
+
+        var index = _watchTargets.FindIndex(t => string.Equals(t.StablePath, stablePath, StringComparison.Ordinal));
+        if (index < 0)
+            return false;
+
+        _watchTargets[index] = _watchTargets[index] with { Threshold = threshold, AlertBelow = alertBelow };
+        await RefreshWatchAsync();
+        return true;
+    }
+
     /// <summary>Resolves every watch target against the live graph; getters run off the UI thread.</summary>
     [RelayCommand]
     public async Task RefreshWatchAsync()
@@ -1429,6 +1455,21 @@ public partial class ObjectViewerViewModel : ObservableObject
         var beforeName = SelectedSnapshot.DisplayName;
         var afterName = SelectedSnapshotB?.DisplayName ?? "当前实时树";
         WriteReport(() => SnapshotReportBuilder.BuildMarkdownDiff(beforeName, afterName, _lastDiff), "diff-report", "对比报告");
+    }
+
+    /// <summary>Session diagnostics report: stats top-N tables plus the loaded tree.</summary>
+    [RelayCommand]
+    private void ExportDiagnosticsReport()
+    {
+        var root = _session?.Root;
+        if (root is null)
+        {
+            StatusText = "没有可导出的会话(先打开一个对象)";
+            return;
+        }
+
+        var title = _rootVm?.Node.Name ?? "session";
+        WriteReport(() => DiagnosticsReportBuilder.BuildMarkdown(title, root), "diagnostics-report", "诊断报告");
     }
 
     private void WriteReport(Func<string> build, string fileBaseName, string title)

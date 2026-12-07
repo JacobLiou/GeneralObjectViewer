@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ObjectViewer.Core.Graph;
+using ObjectViewer.Core.Watch;
 using ObjectViewer.Wpf.ViewModels;
 
 namespace ObjectViewer.Wpf.Controls;
@@ -173,5 +174,30 @@ public partial class ObjectViewerControl : UserControl
 
         EditTextBox.Focus();
         EditTextBox.SelectAll();
+    }
+
+    // ---------- Watch threshold editing ----------
+
+    private void OnWatchThresholdKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CommitWatchThreshold(sender as TextBox);
+            e.Handled = true;
+        }
+    }
+
+    private void OnWatchThresholdLostFocus(object sender, RoutedEventArgs e)
+        => CommitWatchThreshold(sender as TextBox);
+
+    /// <summary>Commits the in-row threshold spec; invalid input reverts to the stored spec.</summary>
+    private async void CommitWatchThreshold(TextBox? box)
+    {
+        if (box?.DataContext is not WatchEntry entry
+            || string.Equals(box.Text.Trim(), entry.ThresholdSpec ?? string.Empty, StringComparison.Ordinal))
+            return; // nothing typed or unchanged
+
+        if (!await ViewModel.SetWatchThresholdAsync(entry.StablePath, box.Text))
+            box.Text = entry.ThresholdSpec ?? string.Empty;
     }
 }

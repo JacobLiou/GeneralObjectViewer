@@ -84,6 +84,8 @@
                         ToolTip="导出选中快照(未选中则导出当前树)的 Markdown 诊断报告;敏感值已脱敏"/>
                 <Button Style="{StaticResource ToolButton}" Content="📄 Diff 报告" Command="{Binding ExportDiffReportCommand}"
                         ToolTip="导出最近一次快照对比的 Markdown 报告"/>
+                <Button Style="{StaticResource ToolButton}" Content="📊 诊断报告" Command="{Binding ExportDiagnosticsReportCommand}"
+                        ToolTip="导出当前会话诊断报告(耗时/变化/错误 Top 表 + 已加载树);敏感值已脱敏"/>
 
                 <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" Margin="14,0,0,0"
                            Foreground="#FF666666" TextTrimming="CharacterEllipsis"/>
@@ -441,6 +443,7 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="230"/>
                                             <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="56"/>
                                             <ColumnDefinition Width="90"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
@@ -463,7 +466,11 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBox Grid.Column="2" Text="{Binding ThresholdSpec, Mode=OneWay}"
+                                                 FontSize="11" Padding="2,0" VerticalContentAlignment="Center"
+                                                 LostFocus="OnWatchThresholdLostFocus" KeyDown="OnWatchThresholdKeyDown"
+                                                 ToolTip="阈值: &gt;100 或 &lt;50 数值超限时 Dashboard 卡片告警;留空=不告警"/>
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                                             <StackPanel.ToolTip>
                                                 <MultiBinding StringFormat="累计变化 {0} 次 · 上次 {1:HH:mm:ss}">
                                                     <Binding Path="ChangeCount"/>
@@ -499,7 +506,7 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
                                         </StackPanel>
-                                        <Button Grid.Column="3" Content="✕" FontSize="10" Padding="4,1" Margin="6,0,0,0"
+                                        <Button Grid.Column="4" Content="✕" FontSize="10" Padding="4,1" Margin="6,0,0,0"
                                                 Command="{Binding DataContext.RemoveFromWatchCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
                                                 CommandParameter="{Binding StablePath}"
                                                 ToolTip="从 Watch 中移除"/>
@@ -546,6 +553,10 @@
                                                         <DataTrigger Binding="{Binding Status}" Value="Invalid">
                                                             <Setter Property="BorderBrush" Value="#FFC42B1C"/>
                                                             <Setter Property="Background" Value="#FFFDF3F2"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsAlert}" Value="True">
+                                                            <Setter Property="BorderBrush" Value="#FFE65100"/>
+                                                            <Setter Property="Background" Value="#FFFFF3E6"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -616,6 +627,19 @@
                                                         </TextBlock.Style>
                                                     </TextBlock>
                                                 </StackPanel>
+                                                <TextBlock Text="{Binding AlertText, StringFormat=⚠ {0}}" FontSize="10"
+                                                           Foreground="#FFE65100" Margin="0,3,0,0" TextTrimming="CharacterEllipsis">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsAlert}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                                 <TextBlock Text="{Binding ChangeSummary}" FontSize="10" Foreground="#FF999999" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </Border>
