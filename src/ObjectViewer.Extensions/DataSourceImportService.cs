@@ -36,6 +36,27 @@ public sealed class DataSourceImportService
         return ImportCoreAsync(new DataSourceDescriptor("text", rootName, content), options, cancellationToken, "." + formatLabel.TrimStart('.'));
     }
 
+    /// <summary>
+    /// Executes a user-submitted database query and materializes the result (PRD FR-146).
+    /// The connection string never leaves the request payload: the descriptor's location
+    /// is a safe "dbquery://" label.
+    /// </summary>
+    public Task<DataSourceLoadResult> ImportQueryAsync(DatabaseQueryRequest request, DataSourceLoadOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        options ??= DataSourceLoadOptions.Default;
+        var descriptor = new DataSourceDescriptor(DatabaseQueryRequest.SourceKind, request.SafeLocation, request);
+        var provider = _providers.FirstOrDefault(p => p.CanHandle(descriptor));
+        if (provider is null)
+        {
+            var known = _providers.OfType<AdoNetDataSourceProvider>().Select(p => p.ProviderName);
+            throw new DataSourceException(
+                $"没有可处理 '{request.ProviderName}' 的数据库 Provider" +
+                $"(内置: {string.Join(", ", known)};其他数据库请注册 AdoNetDataSourceProvider + 对应 DbProviderFactory)");
+        }
+        return provider.LoadAsync(descriptor, options, cancellationToken);
+    }
+
     private Task<DataSourceLoadResult> ImportCoreAsync(DataSourceDescriptor descriptor, DataSourceLoadOptions? options, CancellationToken cancellationToken, string extension)
     {
         options ??= DataSourceLoadOptions.Default;
@@ -54,5 +75,6 @@ public sealed class DataSourceImportService
             new YamlDataSourceProvider(),
             new XmlDataSourceProvider(),
             new CsvDataSourceProvider(),
+            new SqliteDataSourceProvider(),
         ];
 }
