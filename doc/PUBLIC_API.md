@@ -56,6 +56,7 @@
 | `NodeSearch` / `SearchQuery` / `SearchResult` / `SearchField` | Loaded-node search |
 | `DeepSearchService` + related records | Bounded deep search |
 | `RefreshScope` / `NodeRefreshResult` | Manual refresh |
+| `ExternalChangesDetected` event + `ExternalChange` / `ExternalChangesEventArgs` | INPC/INCC change batches (FR-103; opt-in `InspectionOptions.AutoRefreshOnNotify`) |
 | `SnapshotBuilder` / `SnapshotDiffer` / `ObjectSnapshot*` | In-memory snapshot + diff |
 | `DiagnosticsCollector` / `DiagnosticEvent` | Anonymous diagnostics (no raw secrets) |
 
@@ -98,8 +99,10 @@ Hosts should depend on **capabilities** (set root, search, refresh, snapshot, ed
 
 | Type | Notes |
 |---|---|
-| `DataSourceImportService` | `ImportFileAsync` / `ImportTextAsync` |
-| `JsonDataSourceProvider` / `YamlDataSourceProvider` / `XmlDataSourceProvider` / `CsvDataSourceProvider` | Built-in providers |
+| `DataSourceImportService` | `ImportFileAsync` / `ImportTextAsync` / `ImportQueryAsync` |
+| `JsonDataSourceProvider` / `YamlDataSourceProvider` / `XmlDataSourceProvider` / `CsvDataSourceProvider` | Built-in file/text providers |
+| `AdoNetDataSourceProvider` / `SqliteDataSourceProvider` | DB query import (FR-146); any ADO.NET `DbProviderFactory` |
+| `DatabaseQueryRequest` / `DatabaseQueryResult` / `DbColumnInfo` | Query payload + materialized result |
 | `ObjectViewerFormatAdapters` | Adapters to register after import |
 
 ### Supported

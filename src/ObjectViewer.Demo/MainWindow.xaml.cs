@@ -307,7 +307,12 @@ public partial class MainWindow : Window
         try
         {
             if (document.IsImported)
-                await ImportIntoDocumentAsync(document, document.FilePath);
+            {
+                if (document.DatabaseQuery is { } query)
+                    await ImportQueryIntoDocumentAsync(document, query);
+                else
+                    await ImportIntoDocumentAsync(document, document.FilePath);
+            }
             else
             {
                 var fresh = SampleLibrary.Load(document.FilePath);
@@ -399,7 +404,8 @@ public partial class MainWindow : Window
                     EditPolicy: EditPolicyMode.ReadOnly,
                     ReferenceMode: ReferenceMode.DetectCyclesOnly,
                     PreserveReferences: false,
-                    CollectionPageSize: null),
+                    CollectionPageSize: null,
+                    AutoRefresh: false),
             },
             Data = null,
             DataType = typeof(object),
@@ -430,17 +436,87 @@ public partial class MainWindow : Window
         var result = await _importService.ImportFileAsync(path);
         document.Data = result.Value;
         document.DataType = typeof(object);
-        await document.Viewer!.SetRootAsync(new InspectionRequest
+        document.ImportDeclaredType = result.DeclaredType;
+        // Viewer is null on first import — ActivateNewDocumentAsync builds it from Data.
+        if (document.Viewer is { } viewer)
+            await SetImportedRootAsync(viewer, result);
+    }
+
+    private async Task ImportQueryIntoDocumentAsync(SampleDocument document, DatabaseQueryRequest request)
+    {
+        var result = await _importService.ImportQueryAsync(request);
+        document.Data = result.Value;
+        document.ImportDeclaredType = result.DeclaredType;
+        if (document.Viewer is { } viewer)
+            await SetImportedRootAsync(viewer, result);
+    }
+
+    private static Task SetImportedRootAsync(ObjectViewerControl viewer, DataSourceLoadResult result)
+        => viewer.SetRootAsync(new InspectionRequest
         {
             RootName = result.RootName,
             Value = result.Value,
             DeclaredType = result.DeclaredType,
             CustomAdapters = ObjectViewerFormatAdapters.All,
         });
-    }
 
     private void OnOpenFileClick(object sender, RoutedEventArgs e)
         => OpenExternalFile();
+
+    // ---------- Database query import ----------
+
+    private async void OnDatabaseQueryClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new DatabaseQueryDialog { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Request is not { } request)
+            return;
+
+        var rootName = string.IsNullOrWhiteSpace(request.RootName) ? "query" : request.RootName!;
+        var document = new SampleDocument
+        {
+            Sample = new SampleFile
+            {
+                FilePath = $"dbquery://{request.ProviderName}",
+                Manifest = new SampleManifest(
+                    Title: rootName,
+                    Description: $"数据库查询导入({request.ProviderName},一次性快照)— 只读浏览,不可保存。",
+                    Category: "导入",
+                    Icon: "🗄",
+                    Sort: 999,
+                    TypeName: string.Empty,
+                    DeclaredTypeName: null,
+                    RootName: rootName,
+                    EditPolicy: EditPolicyMode.ReadOnly,
+                    ReferenceMode: ReferenceMode.DetectCyclesOnly,
+                    PreserveReferences: false,
+                    CollectionPageSize: null,
+                    AutoRefresh: false),
+            },
+            Data = null,
+            DataType = typeof(object),
+            FilePath = $"dbquery://{request.ProviderName}/{rootName}",
+            IsImported = true,
+            DatabaseQuery = request,
+        };
+
+        try
+        {
+            var result = await _importService.ImportQueryAsync(request);
+            document.Data = result.Value;
+            document.ImportDeclaredType = result.DeclaredType;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "查询导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        await ActivateNewDocumentAsync(document);
+        var payload = document.Data as DatabaseQueryResult;
+        SetStatus(payload is null
+            ? $"已导入查询结果({request.ProviderName})"
+            : $"已导入查询结果({request.ProviderName})· {payload.RowCount} 行{(payload.Truncated ? ",已截断" : string.Empty)}");
+    }
 
     // ---------- Window chrome ----------
 

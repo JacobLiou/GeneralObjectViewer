@@ -278,6 +278,7 @@ public partial class ObjectViewerViewModel : ObservableObject
         var newSession = InspectionSessionFactory.Start(request.WithPlugins(_pluginCatalog.Plugins));
         var oldSession = _session;
         _session = newSession;
+        newSession.ExternalChangesDetected += (_, e) => OnExternalChangesDetected(newSession, e);
 
         _searchCancellation?.Cancel();
         SearchResults.Clear();
@@ -625,6 +626,78 @@ public partial class ObjectViewerViewModel : ObservableObject
 
         foreach (var child in vm.ChildVms.ToList())
             await ApplyRefreshAsync(child);
+    }
+
+    // ---------- INPC auto-refresh (FR-103) ----------
+
+    /// <summary>
+    /// Core reports INPC/INCC events (batched ~80ms); replay them here on the UI
+    /// dispatcher through the same refresh pipeline used by manual refresh, so node
+    /// mutation and projection updates keep a single code path and thread.
+    /// </summary>
+    private void OnExternalChangesDetected(InspectionSession session, ExternalChangesEventArgs args)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null)
+            return;
+        dispatcher.BeginInvoke(() => _ = ApplyExternalChangesAsync(session, args.Changes));
+    }
+
+    private async Task ApplyExternalChangesAsync(InspectionSession session, IReadOnlyList<ExternalChange> changes)
+    {
+        await _refreshGate.WaitAsync();
+        try
+        {
+            var affected = new HashSet<ObjectNodeViewModel>();
+            var memberRefreshes = 0;
+            var collectionRefreshes = 0;
+            foreach (var change in changes)
+            {
+                if (!ReferenceEquals(_session, session) || session.IsDisposed)
+                    return;
+
+                if (change.CollectionChanged)
+                {
+                    // Refreshing the collection node invalidates its loaded children;
+                    // ApplyRefreshAsync then reloads it if it was expanded.
+                    await Task.Run(() => session.Explorer.RefreshAsync(change.Node, RefreshScope.Node, session.SessionToken));
+                    collectionRefreshes++;
+                    if (FindVmByNode(_rootVm, change.Node) is { } collectionVm)
+                        affected.Add(collectionVm);
+                }
+
+                // Member-level refresh: only loaded member children are re-read.
+                // MemberNames == null means every member (INPC convention).
+                foreach (var child in change.Node.Children)
+                {
+                    if (child.Accessor?.MemberInfo is not { } member)
+                        continue;
+                    if (change.MemberNames is not null
+                        && !change.MemberNames.Contains(member.Name, StringComparer.Ordinal))
+                        continue;
+
+                    await Task.Run(() => session.Explorer.RefreshAsync(child, RefreshScope.Node, session.SessionToken));
+                    memberRefreshes++;
+                    if (FindVmByNode(_rootVm, child) is { } childVm)
+                        affected.Add(childVm);
+                }
+            }
+
+            foreach (var vm in affected)
+                await ApplyRefreshAsync(vm);
+
+            if (affected.Count > 0)
+            {
+                RecomputeHeat();
+                if (IsGraphView)
+                    RebuildGraph();
+                StatusText = $"自动刷新: {memberRefreshes} 个成员{(collectionRefreshes > 0 ? $",{collectionRefreshes} 个集合" : string.Empty)}(INPC)";
+            }
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
     }
 
     // ---------- Heat map (per-node statistics) ----------

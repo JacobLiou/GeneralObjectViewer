@@ -18,6 +18,7 @@ public sealed class InspectionSession : IAsyncDisposable
     private readonly SemaphoreSlim _loadGate;
     private readonly List<IDisposable> _resources = [];
     private readonly object _resourceLock = new();
+    private NotifyRefreshBridge? _notifyBridge;
     private long _nodeIdSeed;
     private long _generation;
     private int _createdNodes;
@@ -79,6 +80,36 @@ public sealed class InspectionSession : IAsyncDisposable
     public ObjectNode? Root { get; internal set; }
 
     public ObjectGraphExplorer Explorer { get; }
+
+    /// <summary>
+    /// Raised when subscribed values report changes (INPC/INCC), batched per ~80ms
+    /// window. Only active when <see cref="InspectionOptions.AutoRefreshOnNotify"/> is on;
+    /// host code replays the changes through <see cref="ObjectGraphExplorer.RefreshAsync"/>.
+    /// </summary>
+    public event EventHandler<ExternalChangesEventArgs>? ExternalChangesDetected
+    {
+        add => EnsureNotifyBridge().Changed += value;
+        remove
+        {
+            if (_notifyBridge is not null)
+                _notifyBridge.Changed -= value;
+        }
+    }
+
+    internal NotifyRefreshBridge EnsureNotifyBridge()
+    {
+        lock (_resourceLock)
+        {
+            if (_notifyBridge is null)
+            {
+                _notifyBridge = new NotifyRefreshBridge(this);
+                RegisterResource(_notifyBridge); // disposes immediately if session already disposed
+            }
+            return _notifyBridge;
+        }
+    }
+
+    internal NotifyRefreshBridge? NotifyBridgeOrNull => _notifyBridge;
 
     public int CreatedNodes => _createdNodes;
 

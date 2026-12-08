@@ -346,7 +346,7 @@ await viewer.ViewModel.SetRootAsync(new InspectionRequest
 | 受控写入（EditPolicy 门控） | ✅ | FR-120~126 |
 | 自定义 `IEditValueConverter` | ✅ | |
 | 数据源 Provider **契约** | ✅ | FR-140 |
-| `INotifyPropertyChanged` 自动刷新 | ⏳ | |
+| `INotifyPropertyChanged` 自动刷新 | ✅ | FR-103；含 INCC；opt-in `AutoRefreshOnNotify` |
 | Watch 路径列表 | ⏳ | |
 | Task / Exception / Dynamic / 未知 IEnumerable 完整体验 | ⏳ | 部分可能已有基础，完整体验后续 |
 | 插件 ALC / 签名 | ⏳ | NFR-025 |
@@ -378,7 +378,7 @@ await viewer.ViewModel.SetRootAsync(new InspectionRequest
 | 导入预算与截断 | ✅ | FR-144 |
 | 格式 Adapter（JsonNode / Yaml / XElement 等） | ✅ | |
 | `DataSourceImportService` 分发 | ✅ | |
-| 数据库 Provider | ⏳ | |
+| 数据库 Provider | ✅ | FR-146;`AdoNetDataSourceProvider`(DbProviderFactory 抽象,任意 ADO.NET 引擎)+ 内置 SQLite;只读守卫默认开 |
 
 ### 7.4 明确排除出 SDK 交付
 

@@ -1,0 +1,20 @@
+{
+  "title": "实时监控 (INPC 自动刷新)",
+  "description": "对象实现 INotifyPropertyChanged 时,查看器订阅其事件并按 ~80ms 窗口合并,自动刷新对应成员 —— 无需手动刷新。本示例的时钟在后台线程每秒自走:标量成员就地变色更新,Readings 集合每 4 秒追加一条记录(封顶 30 条)。TargetTemperature 可双击编辑,改动会反过来影响温度走向。",
+  "category": "高级特性",
+  "icon": "📈",
+  "sort": 45,
+  "typeName": "ObjectViewer.Demo.LiveTicker, ObjectViewer.Demo",
+  "rootName": "ticker",
+  "editPolicy": "PublicSetters",
+  "referenceMode": "DetectCyclesOnly",
+  "preserveReferences": false,
+  "autoRefresh": true,
+  "data": {
+    "status": "Stabilizing",
+    "targetTemperature": 40,
+    "readings": [
+      { "tick": 0, "temperature": 36.5, "status": "Stabilizing" }
+    ]
+  }
+}

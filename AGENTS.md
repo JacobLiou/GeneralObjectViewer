@@ -35,5 +35,10 @@
 
 ## 2.0 平台化 — 关键链路(2026-12)
 
+- 标量叶子: `Adapters.ScalarAdapter` 把 DateTime/DateTimeOffset/TimeSpan/DateOnly/TimeOnly/Guid/Uri/Version/Type/CancellationToken/IPAddress 渲染为不可展开叶子——`DateTime.Date` 这类值类型自引用成员每次产生新实例,引用环检测(仅引用类型,FR-063)抓不到,不做叶子会递归至 MaximumDepth
 - 插件: `Core.Plugins.IObjectViewerPlugin` 契约(贡献 adapters/formatters/editConverters);`PluginCatalog.Discover/LoadFile` 逐程序集进**可收集 AssemblyLoadContext**,宿主已加载程序集共享(类型同一性),插件私有依赖经 `AssemblyDependencyResolver` 从其目录解析;`request.WithPlugins(catalog.Plugins)` 合入 InspectionRequest;错误全收集到 `Errors` 不抛
 - 测试夹具: `tests/ObjectViewer.TestPlugin`(需加入 sln;Core.Tests 引用,插件 DLL 随构建复制到测试输出目录)
+- INPC 自动刷新(FR-103): `InspectionOptions.AutoRefreshOnNotify` opt-in;`NotifyRefreshBridge`(session 资源)在 `ApplyValueSemantics`/`ApplyDescription` 里 `Sync` 对齐订阅、INPC/INCC 事件 ~80ms 合批经 `session.ExternalChangesDetected` 上报——**Core 不改节点**,WPF VM 经 Dispatcher + `_refreshGate` 重放既有 `RefreshAsync` 管线;`InvalidateChildren` 递归 `Untrack`;Demo manifest `autoRefresh` 字段 + `LiveTicker`(订阅即启动/退订即停的自走时钟)
+- 数据库 Provider(Extensions): `AdoNetDataSourceProvider(providerName, DbProviderFactory)` 通用 ADO.NET 查询导入——一实例一引擎,宿主自带驱动即可扩展(PRD §13.10 矩阵答案);内置 `SqliteDataSourceProvider`(Microsoft.Data.Sqlite);`DataSourceImportService.ImportQueryAsync(DatabaseQueryRequest)` 按 CanHandle 分发
+- 查询导入安全边界(FR-146): 连接串只在 request 载荷,descriptor/origin Location = `dbquery://{provider}`;`ReadOnlyQueryGuard` 逐语句首词白名单(可 `RequireReadOnlyQuery=false` 放开);结果 `DatabaseQueryResult`(行=`Dictionary<string,object?>`)走字典 adapter,敏感列/分页/快照天然生效(FR-145)
+- Demo 外部导入修复: `ImportIntoDocumentAsync` 只在 Viewer 存在时 SetRootAsync,首次导入由 `ActivateNewDocumentAsync`→`BuildRequest` 用 `document.Data` + `ImportDeclaredType`

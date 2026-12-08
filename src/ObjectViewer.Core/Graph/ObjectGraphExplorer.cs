@@ -110,6 +110,7 @@ public sealed class ObjectGraphExplorer
                     node.Continuation = null;
                 }
 
+                UntrackNotifySubtree(node);
                 node.ReplaceChildren(children);
                 node.LoadState = NodeLoadState.Loaded;
                 return NodeLoadResult.Success(node.Children);
@@ -128,6 +129,7 @@ public sealed class ObjectGraphExplorer
         {
             var error = NodeError.FromException(ex, "ExpandFailed");
             node.Error = error;
+            UntrackNotifySubtree(node);
             node.ReplaceChildren([CreateErrorNode(node, error)]);
             node.LoadState = NodeLoadState.Failed;
             return new NodeLoadResult(NodeLoadOutcome.Failed, node.Children, error);
@@ -514,6 +516,9 @@ public sealed class ObjectGraphExplorer
     {
         var value = node.RawValue;
 
+        if (_session.Options.AutoRefreshOnNotify)
+            _session.EnsureNotifyBridge().Sync(node);
+
         if (node.IsSensitive)
         {
             node.Display = ValueDisplay.Masked(TypeNames.Get(node.DeclaredType));
@@ -564,11 +569,29 @@ public sealed class ObjectGraphExplorer
         }
     }
 
-    private static void InvalidateChildren(ObjectNode node)
+    private void InvalidateChildren(ObjectNode node)
     {
+        UntrackNotifySubtree(node);
         node.Continuation = null;
         node.ReplaceChildren([]);
         node.LoadState = NodeLoadState.NotLoaded;
+    }
+
+    /// <summary>Drops notify subscriptions for every node about to leave the loaded tree.</summary>
+    private void UntrackNotifySubtree(ObjectNode node)
+    {
+        var bridge = _session.NotifyBridgeOrNull;
+        if (bridge is null)
+            return;
+        foreach (var child in node.Children)
+            UntrackRecursive(child);
+
+        void UntrackRecursive(ObjectNode current)
+        {
+            foreach (var child in current.Children)
+                UntrackRecursive(child);
+            bridge.Untrack(current);
+        }
     }
 
     private ObjectNode CreateChildNode(ObjectNode parent, ObjectMemberDescriptor descriptor)
@@ -634,6 +657,9 @@ public sealed class ObjectGraphExplorer
         bool isRoot)
     {
         node.Ancestors = parentChain;
+
+        if (_session.Options.AutoRefreshOnNotify)
+            _session.EnsureNotifyBridge().Sync(node);
 
         if (readError is not null)
         {

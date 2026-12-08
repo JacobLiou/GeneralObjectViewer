@@ -4,6 +4,12 @@
 
 应用版本 2.0,对应 `TODO.md` 第三阶段;逐批落地,已完成部分如下。
 
+### 修复:DateTime 自引用无限递归
+
+- 根因:`DateTime.Date` 属性每次返回**新**实例——值类型装箱身份各不同,引用环检测(`ObjectIdentityMap.IsTrackable` 仅跟踪引用类型,FR-063)永远抓不到;DateTime 落到 `DefaultObjectAdapter` 后 `Date → Date → …` 递归至 `MaximumDepth` 才截断
+- 新增 `ScalarAdapter`(Priority 79):已知不可变标量框架类型渲染为不可展开叶子——`DateTime` / `DateTimeOffset` / `TimeSpan` / `DateOnly` / `TimeOnly` / `Guid` / `Uri` / `Version` / `Type` / `CancellationToken` / `IPAddress`
+- `DefaultValueFormatter` 补齐对应显示:`DateOnly`/`TimeOnly`/`Version`/`Type`(友好类型名)/`IPAddress`/`CancellationToken`(Canceled/Cancelable/NonCancelable)
+
 ### 插件发现与隔离
 
 - `Core.Plugins.IObjectViewerPlugin`:插件契约——程序集中导出公共非抽象实现类(无参构造),贡献 `CreateAdapters` / `CreateFormatters` / `CreateEditConverters`
@@ -20,6 +26,26 @@
 - **掩码边界**:敏感节点**永不调用 provider**(NFR-023——provider 能拿到节点,放行敏感节点等于把掩码决策交给插件);provider 只能产出 `ValueView` 内容(文本/字段表/枚举行),控件级自定义 UI 不在此范围
 - 插件契约扩展:`IObjectViewerPlugin.CreateViewProviders()`;`LoadedPlugin.ViewProviders` 急切物化
 - WPF:`ViewValue` 把所有已加载插件的 provider 传入查看器构建
+
+### 数据库 Provider
+
+- `AdoNetDataSourceProvider`:通用 ADO.NET 查询 Provider——`DbProviderFactory` 注入,一个实例对应一种数据库,宿主自带驱动程序集即可扩展任意引擎(PRD §13.10 矩阵 = "任意 ADO.NET 工厂 + 此类",而非固定枚举);内置 `SqliteDataSourceProvider`(Microsoft.Data.Sqlite,别名 sqlite3 / microsoft.data.sqlite)
+- `DatabaseQueryRequest`:provider 名 + 连接串 + SQL + 命名参数 + `RequireReadOnlyQuery`(默认开)+ `CommandTimeoutSeconds`(默认 30s)
+- **连接串脱敏边界**(FR-146):连接串只存在于 request 载荷;`DataSourceDescriptor.Location` 与 `DataSourceOrigin.Location` 均为安全标签 `dbquery://{provider}`,异常信息不回显连接串
+- `ReadOnlyQueryGuard`:逐语句首词白名单(SELECT/WITH/EXPLAIN/VALUES/PRAGMA/SHOW/DESCRIBE/TABLE),跳过 `--`/`/* */` 注释与 `'`/`"`/`` ` ``/`[]` 引号;多语句与非查询语句默认拒绝,`RequireReadOnlyQuery = false` 显式放开。启发式护栏,非安全边界——写保护仍靠只读凭据
+- 结果物化为 `DatabaseQueryResult`(Provider/Query/Columns/Rows/RowCount/Truncated/Elapsed),行是 `Dictionary<string,object?>` 走既有字典 adapter——敏感列名照样脱敏、行分页(FR-145);重复列名去重为 `name#2`,NULL → null,读取首个结果集
+- `DataSourceImportService.ImportQueryAsync`:按 `CanHandle` 分发;行数预算复用 `DataSourceLoadOptions.MaximumItems`(多读一行判定截断)
+- Demo:工具栏"🗄 数据库…"对话框(provider/连接串/SQL),"使用演示库"在 LocalAppData 播种 SQLite(devices 含敏感列、metrics 240 行演示分页);重新加载按保留的 `DatabaseQueryRequest` 重跑(FR-142 显式重导)
+- 顺带修复:外部文件首次导入对 null `Viewer` 调 `SetRootAsync` 的 NRE(导入路径此前整段不可达);`SampleDocument.ImportDeclaredType` 保留 provider 声明类型
+
+### INPC 自动刷新(FR-103)
+
+- `InspectionOptions.AutoRefreshOnNotify`(默认关):开启后观察到的节点值若实现 `INotifyPropertyChanged`/`INotifyCollectionChanged` 即被订阅;事件源可能在任意线程、任意频率
+- `NotifyRefreshBridge`(会话持有,随 Dispose 统一退订):事件经 ~80ms 窗口合并为 `ExternalChange` 批(成员名集合 / 全成员 / 集合变更),弱引用跟踪节点、同一对象被多节点观察只订阅一次;**Core 不改节点**——只经 `InspectionSession.ExternalChangesDetected` 上报,宿主决定何时刷新
+- Explorer 挂钩:`ApplyValueSemantics`/`ApplyDescription` 每次描述后 `Sync` 对齐订阅(成员值换成新实例自动换订);`InvalidateChildren` 递归 `Untrack` 失效子树
+- WPF:`ExternalChangesDetected` → Dispatcher → `_refreshGate` 串行化,成员节点逐个走既有 `RefreshAsync`(getter 在后台线程)→ `ApplyRefreshAsync` 统一投影——单一变更路径,变化高亮/热力图/图视图照常生效
+- Demo:manifest `autoRefresh: true`;新示例"📈 实时监控"(`LiveTicker` — `System.Threading.Timer` 在线程池线程每秒自走,标量就地更新 + `ObservableCollection` 每 4 秒追加封顶 30 条;订阅即启动、退订即停)
+- 测试:`NotifyRefreshTests` 8 项——成员名批/全成员(null PropertyName)/突发合批/INCC 集合标记/选项关闭零事件/实例替换换订/会话释放退订/失效子树取消跟踪
 
 ## 1.2.0 — 实时诊断(已完成)
 

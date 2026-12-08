@@ -24,7 +24,8 @@ public sealed record SampleManifest(
     EditPolicyMode EditPolicy,
     ReferenceMode ReferenceMode,
     bool PreserveReferences,
-    int? CollectionPageSize);
+    int? CollectionPageSize,
+    bool AutoRefresh);
 
 /// <summary>One discovered sample file in the library.</summary>
 public sealed class SampleFile
@@ -70,6 +71,12 @@ public sealed class SampleDocument : INotifyPropertyChanged
 
     /// <summary>True for external data-source imports: rendered via format adapters, view-only.</summary>
     public bool IsImported { get; init; }
+
+    /// <summary>For database-query imports: the request to re-run on explicit reload (FR-142).</summary>
+    public DatabaseQueryRequest? DatabaseQuery { get; init; }
+
+    /// <summary>Declared type reported by the import provider (null for most imports).</summary>
+    public Type? ImportDeclaredType { get; set; }
 
     public string FilePath
     {
@@ -208,12 +215,14 @@ public static class SampleLibrary
         };
         if (manifest.CollectionPageSize is { } pageSize)
             options = options with { CollectionPageSize = pageSize };
+        if (manifest.AutoRefresh)
+            options = options with { AutoRefreshOnNotify = true };
 
         return new InspectionRequest
         {
             RootName = manifest.RootName,
             Value = document.Data,
-            DeclaredType = document.IsImported ? null : ResolveType(manifest.DeclaredTypeName ?? manifest.TypeName),
+            DeclaredType = document.IsImported ? document.ImportDeclaredType : ResolveType(manifest.DeclaredTypeName ?? manifest.TypeName),
             Options = options,
             CustomAdapters = ObjectViewerFormatAdapters.All,
         };
@@ -259,7 +268,8 @@ public static class SampleLibrary
             EditPolicy: ParseEnum<EditPolicyMode>(node, "editPolicy") ?? EditPolicyMode.ReadOnly,
             ReferenceMode: ParseEnum<ReferenceMode>(node, "referenceMode") ?? ReferenceMode.DetectCyclesOnly,
             PreserveReferences: (bool?)node["preserveReferences"] ?? false,
-            CollectionPageSize: (int?)node["collectionPageSize"]);
+            CollectionPageSize: (int?)node["collectionPageSize"],
+            AutoRefresh: (bool?)node["autoRefresh"] ?? false);
     }
 
     private static object? DeserializeData(string path, Type dataType, bool preserve)

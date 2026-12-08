@@ -22,6 +22,15 @@ public sealed record InspectionOptions
     public bool ShowStaticMembers { get; init; }
     public bool AutoEnumerateUnknownSequences { get; init; }
     public bool ExecuteQueryable { get; init; }
+
+    /// <summary>
+    /// Subscribe INotifyPropertyChanged / INotifyCollectionChanged on observed values
+    /// (FR-103): changes are coalesced and emitted via
+    /// <see cref="InspectionSession.ExternalChangesDetected"/>; the host decides when to
+    /// replay them through the refresh pipeline. Off by default — events may fire on
+    /// arbitrary threads and at high frequency.
+    /// </summary>
+    public bool AutoRefreshOnNotify { get; init; }
     public CultureInfo Culture { get; init; } = CultureInfo.CurrentCulture;
     public Formatting.ValueDisplayFormat ValueFormat { get; init; } = Formatting.ValueDisplayFormat.Default;
 

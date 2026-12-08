@@ -351,11 +351,12 @@ Demo 启动后可以像产品展览一样逐个点击体验。
 6. ~~性能统计~~(节点计数器 + 热力图)
 7. ~~诊断报告~~(统计 Top 表 + 已加载树)
 
-### 第三阶段：2.0 平台化
+### 第三阶段：2.0 平台化(进行中)
 
-1. 插件发现与隔离
-2. 自定义渲染器
-3. 数据库 Provider
+1. ~~插件发现与隔离~~(✅ PluginCatalog + 可收集 ALC)
+2. ~~自定义渲染器~~(✅ IValueViewProvider 值查看器扩展点;控件级 UI 不做)
+3. ~~数据库 Provider~~(✅ AdoNetDataSourceProvider + 内置 SQLite,FR-146)
+   - 另完成计划外项:~~INPC 自动刷新~~(✅ FR-103,`AutoRefreshOnNotify` + `ExternalChangesDetected` 批)
 4. 远程代理
 5. Source Generator / AOT 支持
 6. 多 UI 平台

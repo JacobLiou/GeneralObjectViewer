@@ -247,6 +247,13 @@
                                             <TextBlock Text="打开…" Margin="7,0,0,0"/>
                                         </StackPanel>
                                     </Button>
+                                    <Button Style="{StaticResource ToolButton}" Click="OnDatabaseQueryClick" Margin="6,0,0,0"
+                                            ToolTip="执行数据库查询并导入结果 (只读模式)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE9CE;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/>
+                                            <TextBlock Text="数据库…" Margin="7,0,0,0"/>
+                                        </StackPanel>
+                                    </Button>
                                     <Button Style="{StaticResource ToolButton}" Click="OnReloadClick" Margin="6,0,0,0"
                                             x:Name="ReloadButton" ToolTip="从磁盘重新加载当前示例">
                                         <StackPanel Orientation="Horizontal">
