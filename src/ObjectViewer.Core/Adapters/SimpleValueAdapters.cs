@@ -80,6 +80,32 @@ public sealed class EnumAdapter : IObjectAdapter
 }
 
 /// <summary>
+/// Well-known immutable scalar framework types rendered as leaves (never expanded).
+/// Without this, self-typed members like DateTime.Date would recurse indefinitely:
+/// every boxed value type is a fresh instance, so the identity map can never detect
+/// the cycle (FR-063 tracks reference types only).
+/// </summary>
+public sealed class ScalarAdapter : IObjectAdapter
+{
+    public int Priority => 79;
+    public string Name => "Scalar";
+
+    public bool CanHandle(in ObjectAdapterContext context)
+        => context.Value is DateTime or DateTimeOffset or TimeSpan or DateOnly or TimeOnly
+            or Guid or Uri or Version or Type or CancellationToken
+            or System.Net.IPAddress;
+
+    public ObjectNodeDescriptor Describe(in ObjectAdapterContext context, InspectionSession session)
+    {
+        var display = session.Formatters.Format(context.DeclaredType, context.Value, ValueFormattingContext.From(session.Options));
+        return new(ObjectValueKind.Primitive, display, CanExpand: false);
+    }
+
+    public Task<ChildPageResult> GetChildrenAsync(ObjectNode node, InspectionSession session, CancellationToken cancellationToken)
+        => Task.FromResult(ChildPageResult.Empty);
+}
+
+/// <summary>
 /// byte[]: length + hex prefix summary. Explicit expansion yields paged byte items
 /// (user-initiated, so it does not violate "no automatic plain-list expansion").
 /// </summary>

@@ -28,13 +28,22 @@ public sealed class DefaultValueFormatter : IObjectValueFormatter
             DateTime dt => new ValueDisplay(dt.ToString("yyyy-MM-ddTHH:mm:ss.ffffff", CultureInfo.InvariantCulture) + $" ({dt.Kind})", typeText),
             DateTimeOffset dto => new ValueDisplay(dto.ToString("yyyy-MM-ddTHH:mm:ss.ffffffzzz", CultureInfo.InvariantCulture), typeText),
             TimeSpan ts => new ValueDisplay(ts.ToString("c", CultureInfo.InvariantCulture), typeText),
+            DateOnly d => new ValueDisplay(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + $" ({d.DayOfWeek})", typeText),
+            TimeOnly t => new ValueDisplay(t.ToString("HH:mm:ss.ffffff", CultureInfo.InvariantCulture), typeText),
             Guid guid => new ValueDisplay(guid.ToString("D"), typeText),
             Uri uri => SafeUri(uri, typeText),
+            Version v => new ValueDisplay(v.ToString(), typeText),
+            Type t => new ValueDisplay(TypeNames.Get(t), typeText),
+            System.Net.IPAddress ip => new ValueDisplay(ip.ToString(), typeText),
+            CancellationToken ct => new ValueDisplay(DescribeToken(ct), typeText),
             Enum => new ValueDisplay($"{Enum.GetName(type, value)} ({Convert.ToInt64(value)})", typeText),
             byte[] bytes => ByteArrayDisplay.Build(bytes, typeText),
             _ => new ValueDisplay("{" + typeText + "}", typeText),
         };
     }
+
+    private static string DescribeToken(CancellationToken token)
+        => token.IsCancellationRequested ? "Canceled" : token.CanBeCanceled ? "Cancelable" : "NonCancelable";
 
     private static ValueDisplay SafeUri(Uri uri, string typeText)
     {

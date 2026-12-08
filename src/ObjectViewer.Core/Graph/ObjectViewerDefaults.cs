@@ -12,6 +12,7 @@ public static class ObjectViewerDefaults
         new PrimitiveAdapter(),
         new StringAdapter(),
         new EnumAdapter(),
+        new ScalarAdapter(),
         new ByteArrayAdapter(),
         new DictionaryEntryAdapter(),
         new DictionaryAdapter(),
