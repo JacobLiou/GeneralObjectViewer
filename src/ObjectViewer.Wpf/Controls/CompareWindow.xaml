@@ -1,0 +1,176 @@
+<Window x:Class="ObjectViewer.Wpf.Controls.CompareWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="双对象对比"
+        Width="1000" Height="640" MinWidth="640" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResize"
+        ShowInTaskbar="False"
+        FontFamily="Segoe UI">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </Window.Resources>
+    <DockPanel Margin="10">
+        <!-- A / B identity band -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+            <StackPanel Orientation="Horizontal">
+                <Border Background="#FF3B82F6" CornerRadius="3" Padding="8,2" VerticalAlignment="Center">
+                    <TextBlock Text="A" Foreground="White" FontSize="11" FontWeight="Bold"/>
+                </Border>
+                <TextBlock Text="{Binding NameA}" Margin="8,0,0,0" FontWeight="SemiBold" FontSize="13"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360"
+                           ToolTip="{Binding NameA}"/>
+                <TextBlock Text="↔" Margin="12,0" Foreground="#FF888888" VerticalAlignment="Center"/>
+                <Border Background="#FF6D28D9" CornerRadius="3" Padding="8,2" VerticalAlignment="Center">
+                    <TextBlock Text="B" Foreground="White" FontSize="11" FontWeight="Bold"/>
+                </Border>
+                <TextBlock Text="{Binding NameB}" Margin="8,0,0,0" FontWeight="SemiBold" FontSize="13"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360"
+                           ToolTip="{Binding NameB}"/>
+            </StackPanel>
+            <TextBlock Text="{Binding SummaryText}" Foreground="#FF666666" FontSize="11" Margin="0,6,0,0"/>
+        </StackPanel>
+
+        <!-- Toolbar -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8,0,6">
+            <TextBlock Text="过滤:" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#FF666666"/>
+            <ComboBox SelectedIndex="{Binding FilterIndex}" MinWidth="100" AutomationProperties.Name="Compare Filter">
+                <ComboBoxItem Content="仅差异"/>
+                <ComboBoxItem Content="全部"/>
+                <ComboBoxItem Content="变化"/>
+                <ComboBoxItem Content="新增"/>
+                <ComboBoxItem Content="移除"/>
+                <ComboBoxItem Content="类型变化"/>
+            </ComboBox>
+            <Button Command="{Binding RecaptureCommand}" Margin="12,0,0,0" Padding="10,4" ToolTip="重新抓取两个对象的已加载树并再次对比">
+                <TextBlock Text="重新对比"/>
+            </Button>
+            <Button Command="{Binding ExportReportCommand}" Margin="6,0,0,0" Padding="10,4"
+                    ToolTip="导出 Markdown 并排对比报告(仅含掩码值)">
+                <TextBlock Text="导出报告…"/>
+            </Button>
+            <TextBlock Text="点击值单元格在对应对象中定位" FontSize="11" Foreground="#FF999999"
+                       VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </StackPanel>
+
+        <!-- Footer status -->
+        <Border DockPanel.Dock="Bottom" BorderBrush="#FFDDDDDD" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,4,0,0">
+            <TextBlock Text="{Binding StatusText}" Foreground="#FF666666" FontSize="11" TextTrimming="CharacterEllipsis"/>
+        </Border>
+
+        <!-- Aligned rows -->
+        <ListView x:Name="CompareList" ItemsSource="{Binding Rows}" SizeChanged="OnListSizeChanged"
+                  FontSize="12" BorderThickness="1" BorderBrush="#FFDDDDDD"
+                  ScrollViewer.HorizontalScrollBarVisibility="Auto">
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn x:Name="StateColumn" Header="状态" Width="72">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding StateText}" FontWeight="Bold" Margin="0,0,4,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#FF444444"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding StateText}" Value="新增">
+                                                    <Setter Property="Foreground" Value="#FF107C10"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding StateText}" Value="移除">
+                                                    <Setter Property="Foreground" Value="#FFC42B1C"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding StateText}" Value="变化">
+                                                    <Setter Property="Foreground" Value="#FFB06000"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding StateText}" Value="类型变化">
+                                                    <Setter Property="Foreground" Value="#FF6D28D9"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsDifference}" Value="False">
+                                                    <Setter Property="Foreground" Value="#FF999999"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn x:Name="PathColumn" Header="路径" Width="280">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayPath}" ToolTip="{Binding StablePath}"
+                                           TextTrimming="CharacterEllipsis"
+                                           FontFamily="Cascadia Code, Consolas" FontSize="11"/>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn x:Name="ValueAColumn" Header="值 A" Width="260">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Command="{Binding DataContext.NavigateInACommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                        CommandParameter="{Binding}"
+                                        Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        Padding="2,1" ToolTip="点击在对象 A 中定位">
+                                    <TextBlock Text="{Binding ValueA, TargetNullValue=—}" TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#FF444444"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding StateText}" Value="移除">
+                                                        <Setter Property="Foreground" Value="#FFC42B1C"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding StateText}" Value="变化">
+                                                        <Setter Property="Foreground" Value="#FFB06000"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding StateText}" Value="类型变化">
+                                                        <Setter Property="Foreground" Value="#FF6D28D9"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsDifference}" Value="False">
+                                                        <Setter Property="Foreground" Value="#FF888888"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn x:Name="ValueBColumn" Header="值 B" Width="260">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Command="{Binding DataContext.NavigateInBCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                        CommandParameter="{Binding}"
+                                        Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        Padding="2,1" ToolTip="点击在对象 B 中定位">
+                                    <TextBlock Text="{Binding ValueB, TargetNullValue=—}" TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#FF444444"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding StateText}" Value="新增">
+                                                        <Setter Property="Foreground" Value="#FF107C10"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding StateText}" Value="变化">
+                                                        <Setter Property="Foreground" Value="#FFB06000"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding StateText}" Value="类型变化">
+                                                        <Setter Property="Foreground" Value="#FF6D28D9"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsDifference}" Value="False">
+                                                        <Setter Property="Foreground" Value="#FF888888"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                </GridView>
+            </ListView.View>
+        </ListView>
+    </DockPanel>
+</Window>

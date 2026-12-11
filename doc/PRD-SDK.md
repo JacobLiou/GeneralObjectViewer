@@ -350,7 +350,7 @@ await viewer.ViewModel.SetRootAsync(new InspectionRequest
 | Watch 路径列表 | ⏳ | |
 | Task / Exception / Dynamic / 未知 IEnumerable 完整体验 | ⏳ | 部分可能已有基础，完整体验后续 |
 | 插件 ALC / 签名 | ⏳ | NFR-025 |
-| Source Generator / AOT 专用路径 | ⏳ | |
+| Source Generator / AOT 专用路径 | ❌ | 2026-12-11 决策放弃:反射 + 表达式树链路与 AOT/trimming 冲突,双路径维护成本大于收益 |
 | 远程对象代理 | ⏳ | |
 | 数据库查询导入 | ⏳ | FR-146；实现不在 1.0 |
 

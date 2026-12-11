@@ -1,0 +1,87 @@
+{
+  "title": "机器人工作站 (调机后)",
+  "description": "与「机器人工作站 (综合示例)」同类型的第二份配置,专门演示双对象并排对比:同时打开两个工作站示例,点工具栏「对比…」即可看到新增 / 移除 / 变化行,点击值单元格可在对应文档中定位。",
+  "category": "高级特性",
+  "icon": "🔧",
+  "sort": 46,
+  "typeName": "ObjectViewer.Demo.Models.RobotStation, ObjectViewer.Demo",
+  "rootName": "station",
+  "editPolicy": "PublicSetters",
+  "referenceMode": "DetectCyclesOnly",
+  "preserveReferences": false,
+  "data": {
+    "stationId": "ST-043",
+    "name": "焊装线 3 号工位 (调机后)",
+    "state": "Maintenance",
+    "primaryArm": {
+      "model": "KR-210 R2700",
+      "reachMm": 2700,
+      "payloadKg": 210.0,
+      "enabled": true
+    },
+    "axes": [
+      {
+        "index": 1,
+        "name": "J1 Base",
+        "kind": "Rotary",
+        "position": 48.2,
+        "home": 0.0,
+        "lowerLimit": -185.0,
+        "upperLimit": 185.0
+      },
+      {
+        "index": 2,
+        "name": "J2 Arm",
+        "kind": "Rotary",
+        "position": -30.0,
+        "home": 45.0,
+        "lowerLimit": -140.0,
+        "upperLimit": 20.0
+      },
+      {
+        "index": 3,
+        "name": "Z Feed",
+        "kind": "Linear",
+        "position": 330.0,
+        "home": 240.0,
+        "lowerLimit": 0.0,
+        "upperLimit": 800.0
+      },
+      {
+        "index": 4,
+        "name": "B Tilt",
+        "kind": "Rotary",
+        "position": 5.0,
+        "home": 0.0,
+        "lowerLimit": -30.0,
+        "upperLimit": 30.0
+      }
+    ],
+    "network": {
+      "host": "192.168.1.43",
+      "port": 502,
+      "protocol": "Modbus TCP",
+      "timeoutMs": 5000,
+      "tlsEnabled": false
+    },
+    "safety": {
+      "emergencyStop": false,
+      "lightCurtain": true,
+      "maxSpeedPercent": 60.0,
+      "accessLevel": "Engineer"
+    },
+    "environmentTags": {
+      "line": "T3",
+      "area": "焊装车间",
+      "shift": "夜班"
+    },
+    "lastServiceAt": "2026-11-20T09:30:00",
+    "maintenanceLog": [
+      {
+        "date": "2026-11-20",
+        "engineer": "赵工",
+        "summary": "调机:J1/J2 重新标定,新增 B 轴工装,降速运行验证"
+      }
+    ]
+  }
+}

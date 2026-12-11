@@ -480,8 +480,9 @@ public partial class ObjectViewerViewModel : ObservableObject
             StatusText = $"无法定位: {item.DisplayPath}(对象可能已变化)";
     }
 
-    /// <summary>Expands ancestors along a stable path and selects the target row (PRD FR-091).</summary>
-    private async Task<bool> NavigateToAsync(ObjectPath path)
+    /// <summary>Expands ancestors along a stable path and selects the target row (PRD FR-091).
+    /// Public so hosts (e.g. a compare window) can locate a node inside this viewer.</summary>
+    public async Task<bool> NavigateToAsync(ObjectPath path)
     {
         var session = _session;
         var current = _rootVm;

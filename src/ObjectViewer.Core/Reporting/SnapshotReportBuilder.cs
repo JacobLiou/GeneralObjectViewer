@@ -69,6 +69,43 @@ public static class SnapshotReportBuilder
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Markdown side-by-side comparison report: every aligned row with both
+    /// masked values. Consumes <see cref="SnapshotComparisonResult"/> only, so
+    /// the export can never bypass masking (NFR-023).
+    /// </summary>
+    public static string BuildMarkdownComparison(string nameA, string nameB, SnapshotComparisonResult comparison)
+    {
+        ArgumentNullException.ThrowIfNull(comparison);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("# 双对象对比报告");
+        sb.AppendLine();
+        sb.AppendLine($"- 对象 A: {nameA}");
+        sb.AppendLine($"- 对象 B: {nameB}");
+        sb.AppendLine($"- 汇总: 新增 {comparison.Count(SnapshotNodeState.Added)} / 移除 {comparison.Count(SnapshotNodeState.Removed)}"
+            + $" / 变化 {comparison.Count(SnapshotNodeState.Changed)} / 类型变化 {comparison.Count(SnapshotNodeState.TypeChanged)}"
+            + $" / 未变化 {comparison.UnchangedCount}");
+        sb.AppendLine("- 敏感信息已脱敏:对比仅基于掩码值");
+        sb.AppendLine();
+
+        if (comparison.Rows.Count == 0)
+        {
+            sb.AppendLine("没有可对比的节点。");
+            return sb.ToString();
+        }
+
+        sb.AppendLine("| 状态 | 路径 | 对象 A | 对象 B |");
+        sb.AppendLine("|---|---|---|---|");
+        foreach (var row in comparison.Rows)
+        {
+            sb.AppendLine($"| {row.State} | `{EscapeCell(row.DisplayPath)}`"
+                + $" | {EscapeCell(row.ValueA ?? "—")} | {EscapeCell(row.ValueB ?? "—")} |");
+        }
+
+        return sb.ToString();
+    }
+
     private static void AppendNode(StringBuilder sb, ObjectSnapshotNode node, int depth)
     {
         var indent = new string(' ', depth * 2);

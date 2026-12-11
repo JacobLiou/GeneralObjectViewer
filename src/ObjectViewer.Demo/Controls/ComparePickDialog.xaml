@@ -1,0 +1,60 @@
+<Window x:Class="ObjectViewer.Demo.Controls.ComparePickDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="对比对象"
+        Width="480" Height="380" MinWidth="380" MinHeight="280"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResize"
+        Background="{StaticResource ContentBackground}"
+        FontFamily="Segoe UI"
+        TextOptions.TextFormattingMode="Ideal">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="选择要与当前文档对比的文档 (B):" FontSize="12"
+                   Foreground="{StaticResource TextSecondaryBrush}"/>
+
+        <TextBlock x:Name="CurrentText" Grid.Row="1" Margin="0,10,0,0" FontSize="11"
+                   Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
+
+        <Border Grid.Row="2" Margin="0,12,0,0" BorderBrush="{StaticResource ToolBorderBrush}"
+                BorderThickness="1" CornerRadius="4" Background="White">
+            <ListBox x:Name="CandidateList" BorderThickness="0" Padding="4"
+                     SelectionChanged="OnSelectionChanged"
+                     MouseDoubleClick="OnListDoubleClick">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="4,3" Orientation="Horizontal">
+                            <TextBlock Text="{Binding Icon}" FontSize="14" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding Title}" Margin="8,0,0,0" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding TypeNameText}" Margin="10,0,0,0" FontSize="11"
+                                       Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <Grid Grid.Row="3" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Click="OnCancelClick">
+                <TextBlock Text="取消"/>
+            </Button>
+            <Button x:Name="CompareButton" Grid.Column="2" Style="{StaticResource PrimaryButton}"
+                    Margin="8,0,0,0" Click="OnCompareClick" IsEnabled="False">
+                <TextBlock Text="对比"/>
+            </Button>
+        </Grid>
+    </Grid>
+</Window>

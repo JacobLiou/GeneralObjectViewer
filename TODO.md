@@ -358,7 +358,7 @@ Demo 启动后可以像产品展览一样逐个点击体验。
 3. ~~数据库 Provider~~(✅ AdoNetDataSourceProvider + 内置 SQLite,FR-146)
    - 另完成计划外项:~~INPC 自动刷新~~(✅ FR-103,`AutoRefreshOnNotify` + `ExternalChangesDetected` 批)
 4. 远程代理
-5. Source Generator / AOT 支持
+5. ~~Source Generator / AOT 支持~~(❌ 2026-12-11 决策放弃:核心链路依赖反射 + 表达式树 setter,与 AOT/trimming 天然冲突;插件运行时加载亦与 NativeAOT 互斥。双路径维护成本大于收益,出现硬需求再评估)
 6. 多 UI 平台
 
 ## 我最推荐的下一个版本组合

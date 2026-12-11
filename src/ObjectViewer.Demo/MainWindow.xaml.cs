@@ -9,6 +9,8 @@ using System.Windows.Input;
 using Microsoft.Win32;
 using ObjectViewer.Core.DataSources;
 using ObjectViewer.Core.Graph;
+using ObjectViewer.Core.Paths;
+using ObjectViewer.Core.Snapshots;
 using ObjectViewer.Demo.Controls;
 using ObjectViewer.Extensions;
 using ObjectViewer.Wpf.Controls;
@@ -164,6 +166,8 @@ public partial class MainWindow : Window
         foreach (var doc in _documents)
             doc.IsCurrent = ReferenceEquals(doc, document);
 
+        UpdateCompareAvailability();
+
         if (document is null)
         {
             ShowStartPage();
@@ -187,6 +191,7 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled = false;
         SaveAsButton.IsEnabled = false;
         ReloadButton.IsEnabled = false;
+        CompareButton.IsEnabled = false;
     }
 
     private void UpdateDocumentStatus(SampleDocument document)
@@ -203,6 +208,86 @@ public partial class MainWindow : Window
         SampleList.SelectedItem = match;
         SampleList.ScrollIntoView(match);
         _suppressSelectionSync = false;
+    }
+
+    // ---------- Side-by-side compare (TODO Demo #3: dual-object compare) ----------
+
+    /// <summary>Compare needs at least one other open document to compare against.</summary>
+    private void UpdateCompareAvailability()
+        => CompareButton.IsEnabled = _documents.Count >= 2;
+
+    private void OnCompareClick(object sender, RoutedEventArgs e)
+    {
+        var current = _documents.FirstOrDefault(d => d.IsCurrent);
+        if (current is null)
+            return;
+
+        var candidates = _documents
+            .Where(d => !ReferenceEquals(d, current))
+            .Select(d => new CompareCandidate(
+                d.Sample.Manifest.Icon,
+                d.Title,
+                (d.ImportDeclaredType ?? d.DataType)?.Name ?? string.Empty,
+                d))
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            SetStatus("请先打开至少两个文档再对比");
+            return;
+        }
+
+        var other = ComparePickDialog.Show(this, current.Title, candidates);
+        if (other is SampleDocument documentB)
+            OpenCompareWindow(current, documentB);
+    }
+
+    /// <summary>
+    /// Opens a non-modal compare window for two open documents. Both sides are
+    /// captured snapshots (masked values only, NFR-023); "重新对比" re-captures the
+    /// live trees, and clicking a value cell navigates to the node in that document.
+    /// </summary>
+    private void OpenCompareWindow(SampleDocument documentA, SampleDocument documentB)
+    {
+        try
+        {
+            var viewModel = new CompareViewModel(
+                CaptureForCompare(documentA),
+                CaptureForCompare(documentB),
+                recapture: () => Task.FromResult((CaptureForCompare(documentA), CaptureForCompare(documentB))),
+                navigateInA: async path => await NavigateFromCompareAsync(documentA, path),
+                navigateInB: async path => await NavigateFromCompareAsync(documentB, path));
+            var window = new CompareWindow(viewModel) { Owner = this };
+            window.Show();
+            SetStatus($"对比: {documentA.Title} ↔ {documentB.Title}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"对比失败: {ex.Message}");
+        }
+    }
+
+    private static ObjectSnapshot CaptureForCompare(SampleDocument document)
+    {
+        var session = document.Viewer?.ViewModel.Session
+            ?? throw new InvalidOperationException($"文档 \"{document.Title}\" 没有活动的检查会话");
+        if (session.IsDisposed || session.Root is null)
+            throw new InvalidOperationException($"文档 \"{document.Title}\" 的会话已释放");
+        return SnapshotBuilder.Capture(document.Title, session.Root, session.Options);
+    }
+
+    private async Task NavigateFromCompareAsync(SampleDocument document, ObjectPath path)
+    {
+        if (!_documents.Contains(document))
+        {
+            SetStatus($"无法定位: 文档 \"{document.Title}\" 已关闭");
+            return;
+        }
+
+        SetCurrent(document);
+        if (document.Viewer?.ViewModel is { } viewModel && await viewModel.NavigateToAsync(path))
+            SetStatus($"已定位: {path.ToDisplayPath()}");
+        else
+            SetStatus($"无法定位: {path.ToDisplayPath()}(节点未加载或已不存在)");
     }
 
     private async Task CloseDocumentAsync(SampleDocument document)

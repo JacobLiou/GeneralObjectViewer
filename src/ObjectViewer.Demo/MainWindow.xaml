@@ -261,6 +261,13 @@
                                             <TextBlock Text="重新加载" Margin="7,0,0,0"/>
                                         </StackPanel>
                                     </Button>
+                                    <Button Style="{StaticResource ToolButton}" Click="OnCompareClick" Margin="6,0,0,0"
+                                            x:Name="CompareButton" ToolTip="将当前文档与另一打开的文档并排对比 (需至少打开两个文档)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="⚖" FontSize="13" VerticalAlignment="Center"/>
+                                            <TextBlock Text="对比…" Margin="7,0,0,0"/>
+                                        </StackPanel>
+                                    </Button>
                                     <Border Width="1" Height="22" Background="{StaticResource BorderSubtleBrush}"
                                             Margin="10,0,4,0" VerticalAlignment="Center"/>
                                     <Button x:Name="SaveButton" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"

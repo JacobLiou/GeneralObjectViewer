@@ -55,6 +55,33 @@ public sealed record SnapshotDiffResult(
         => Differences.Count(d => d.State == state);
 }
 
+/// <summary>
+/// One aligned row of a two-snapshot A/B comparison: both sides carry masked
+/// display values only (NFR-023 — raw values never exist in snapshots).
+/// </summary>
+public sealed record AlignedSnapshotRow(
+    SnapshotNodeState State,
+    string StablePath,
+    string DisplayPath,
+    string Name,
+    string? ValueA,
+    string? ValueB,
+    string? TypeNameA,
+    string? TypeNameB);
+
+/// <summary>
+/// Full A/B alignment: every row (including unchanged ones) ordered by display
+/// path. Unlike <see cref="SnapshotDiffResult"/> this keeps both values per row,
+/// which is what a side-by-side view needs.
+/// </summary>
+public sealed record SnapshotComparisonResult(IReadOnlyList<AlignedSnapshotRow> Rows)
+{
+    public int Count(SnapshotNodeState state)
+        => Rows.Count(r => r.State == state);
+
+    public int UnchangedCount => Count(SnapshotNodeState.Unchanged);
+}
+
 public static class SnapshotBuilder
 {
     /// <summary>
@@ -110,52 +137,87 @@ public static class SnapshotDiffer
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
 
-        var beforeIndex = IndexByPath(before.Root);
-        var afterIndex = IndexByPath(after.Root);
+        var comparison = Compare(before, after);
         var differences = new List<SnapshotDifference>();
-        var unchanged = 0;
-
-        foreach (var (path, afterNode) in afterIndex)
+        foreach (var row in comparison.Rows)
         {
-            if (!beforeIndex.TryGetValue(path, out var beforeNode))
+            switch (row.State)
             {
-                differences.Add(new SnapshotDifference(
-                    SnapshotNodeState.Added, path, afterNode.DisplayPath, afterNode.Name,
-                    Before: null, After: Describe(afterNode), afterNode.TypeName));
+                case SnapshotNodeState.Unchanged:
+                    continue;
+                case SnapshotNodeState.Added:
+                    differences.Add(new SnapshotDifference(
+                        row.State, row.StablePath, row.DisplayPath, row.Name,
+                        Before: null, After: row.ValueB, row.TypeNameB));
+                    break;
+                case SnapshotNodeState.Removed:
+                    differences.Add(new SnapshotDifference(
+                        row.State, row.StablePath, row.DisplayPath, row.Name,
+                        row.ValueA, After: null, row.TypeNameA));
+                    break;
+                default: // Changed / TypeChanged
+                    differences.Add(new SnapshotDifference(
+                        row.State, row.StablePath, row.DisplayPath, row.Name,
+                        row.ValueA, row.ValueB, row.TypeNameB));
+                    break;
+            }
+        }
+
+        return new SnapshotDiffResult(differences, comparison.UnchangedCount);
+    }
+
+    /// <summary>
+    /// Aligns two snapshots by stable path and returns every row — including
+    /// unchanged ones — with both masked values, ordered by display path. This is
+    /// the data source for a side-by-side A/B view of two objects. The stable path
+    /// root segment is constant (<c>ovp1:/root</c>), so snapshots from two different
+    /// sessions align naturally when the shapes match (FR-113).
+    /// </summary>
+    public static SnapshotComparisonResult Compare(ObjectSnapshot snapshotA, ObjectSnapshot snapshotB)
+    {
+        ArgumentNullException.ThrowIfNull(snapshotA);
+        ArgumentNullException.ThrowIfNull(snapshotB);
+
+        var indexA = IndexByPath(snapshotA.Root);
+        var indexB = IndexByPath(snapshotB.Root);
+        var rows = new List<AlignedSnapshotRow>(Math.Max(indexA.Count, indexB.Count));
+
+        foreach (var (path, nodeB) in indexB)
+        {
+            if (!indexA.TryGetValue(path, out var nodeA))
+            {
+                rows.Add(new AlignedSnapshotRow(
+                    SnapshotNodeState.Added, path, nodeB.DisplayPath, nodeB.Name,
+                    ValueA: null, ValueB: Describe(nodeB),
+                    TypeNameA: null, TypeNameB: nodeB.TypeName));
                 continue;
             }
 
-            if (beforeNode.TypeName != afterNode.TypeName)
-            {
-                differences.Add(new SnapshotDifference(
-                    SnapshotNodeState.TypeChanged, path, afterNode.DisplayPath, afterNode.Name,
-                    Describe(beforeNode), Describe(afterNode), afterNode.TypeName));
-            }
-            else if (IsDifferent(beforeNode, afterNode))
-            {
-                differences.Add(new SnapshotDifference(
-                    SnapshotNodeState.Changed, path, afterNode.DisplayPath, afterNode.Name,
-                    Describe(beforeNode), Describe(afterNode), afterNode.TypeName));
-            }
-            else
-            {
-                unchanged++;
-            }
+            var state = Classify(nodeA, nodeB);
+            rows.Add(new AlignedSnapshotRow(
+                state, path, nodeB.DisplayPath, nodeB.Name,
+                Describe(nodeA), Describe(nodeB), nodeA.TypeName, nodeB.TypeName));
         }
 
-        foreach (var (path, beforeNode) in beforeIndex)
+        foreach (var (path, nodeA) in indexA)
         {
-            if (!afterIndex.ContainsKey(path))
-            {
-                differences.Add(new SnapshotDifference(
-                    SnapshotNodeState.Removed, path, beforeNode.DisplayPath, beforeNode.Name,
-                    Describe(beforeNode), After: null, beforeNode.TypeName));
-            }
+            if (indexB.ContainsKey(path))
+                continue;
+
+            rows.Add(new AlignedSnapshotRow(
+                SnapshotNodeState.Removed, path, nodeA.DisplayPath, nodeA.Name,
+                ValueA: Describe(nodeA), ValueB: null,
+                TypeNameA: nodeA.TypeName, TypeNameB: null));
         }
 
-        differences.Sort((x, y) => string.CompareOrdinal(x.DisplayPath, y.DisplayPath));
-        return new SnapshotDiffResult(differences, unchanged);
+        rows.Sort((x, y) => string.CompareOrdinal(x.DisplayPath, y.DisplayPath));
+        return new SnapshotComparisonResult(rows);
     }
+
+    private static SnapshotNodeState Classify(ObjectSnapshotNode nodeA, ObjectSnapshotNode nodeB)
+        => nodeA.TypeName != nodeB.TypeName ? SnapshotNodeState.TypeChanged
+            : IsDifferent(nodeA, nodeB) ? SnapshotNodeState.Changed
+            : SnapshotNodeState.Unchanged;
 
     private static Dictionary<string, ObjectSnapshotNode> IndexByPath(ObjectSnapshotNode root)
     {
