@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
-    <PackageReference Include="YamlDotNet" Version="16.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <ProjectReference Include="..\ObjectViewer.Core\ObjectViewer.Core.csproj" />
     <None Include="..\..\readme.md" Pack="true" PackagePath="README.md" />
   </ItemGroup>
